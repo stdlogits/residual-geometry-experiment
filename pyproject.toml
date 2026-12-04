@@ -1,0 +1,23 @@
+[project]
+name = "residual-geometry-experiment"
+version = "0.1.0"
+description = "What the lenses leave unread in Qwen3-8B's and Gemma 4 12B's residual streams: the dark sector, coordinate sectors, factual keys across models, and units matched across families."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "a9lim", email = "mx@a9l.im" }, { name = "treetowntree" }]
+dependencies = [
+    "huggingface-hub",
+    "neuron-lens>=0.1",
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "scikit-learn",
+    "scipy",
+    "torch",
+    "transformers>=5",
+]
+
+[tool.uv]
+package = false
