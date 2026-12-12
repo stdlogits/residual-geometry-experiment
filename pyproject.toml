@@ -9,6 +9,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "a9lim", email = "mx@a9l.im" }, { name = "treetowntree" }]
 dependencies = [
     "huggingface-hub",
+    "matplotlib",
     "neuron-lens>=0.1",
     "numpy",
     "pandas",

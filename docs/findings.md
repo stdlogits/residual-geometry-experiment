@@ -276,6 +276,14 @@ random basis, 512-2,048).
   readout at L0-L7) gives way at L8-L10 (0.43-0.64), and through L4-L10 nothing in the core persists four layers
   (0.01-0.17); at L12 the top 11% carry 0.97 and the core persists at 0.88. Qwen's core runs the whole depth, largest at
   L8 (365 coordinates) and 127 at L35, while r and s grow from 85 to 323 each as the two lenses' top coordinates part.
+- **Where they part** (every coordinate's sector at every layer; [figures](figures/README.md) 1-3). Late, the R-lens's
+  top coordinates leave the core for coordinates that were in d, while the core's coordinates stay in the S-lens's set:
+  of Qwen's 311 core coordinates at L16, 189 are s at L32 and 69 still c, and 210 of its 323 r coordinates at L35 were d
+  at L16 (Gemma: 131 of its 207 at L20 are s at L44, and 291 of its 356 r coordinates at L44 were d at L20). Qwen's
+  S-lens set barely changes along the depth (Jaccard 0.59 between L8 and L32, against 0.16 for the R-lens's). Gemma's
+  sets carry nothing across L8 or L11 (its core at L4 against L12: 0.00), its core then holds through L28 (L12 against
+  L28: 0.52), its R-lens set forms a second block from L32, and its S-lens set stays loose (0.15-0.50 four layers apart
+  from L12).
 
 **Against §21's sectors** (`unions`, Qwen3-8B at L4, L8, L14, L22, L28). The coordinate sectors and §21's sectors in the
 eigenbasis cut the same residual two ways. Early, §21's R-bright sector is centred on the core: at L4-L8 half its weight

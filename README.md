@@ -59,6 +59,9 @@ state map does. Exploratory ([§27](docs/findings.md#27-units-across-families-ma
 - `scripts/unit_match.py` (§27): poles matched by shared top firings, the maps scored by the units they match,
   rotations fitted on the matches, the pairs' activations and their translation (`match`, `show`, `maps`, `unitmap`,
   `acts`, `corr`, `translate`). It imports `illuminate.py` and reads `key_transfer.py`'s facts and keys.
+- `scripts/figures.py` (§22): the coordinate sectors along depth, drawn from `data/summary/` alone into
+  [docs/figures/](docs/figures/README.md): each sector's size, readout, energy, token share and persistence by layer,
+  every coordinate's sector at every layer, the sets' overlap between layers, and Qwen3-8B's removal costs.
 - `data/summary/`: the compact outputs the findings cite. Bulk outputs go to `data/key_transfer/`, `data/illuminate/`
   and `data/unit_match/`, and are not tracked.
 
@@ -85,6 +88,7 @@ NEURON_LENS_MODEL=google/gemma-4-12B python scripts/sectors.py profile       # �
 python scripts/key_transfer.py facts                                         # §22; then swap --recipient qwen|gemma, ...
 python scripts/illuminate.py collect                                         # §27; then analyze
 python scripts/unit_match.py match                                           # §27; then maps, unitmap, acts, corr, ...
+python scripts/figures.py                                                    # §22's figures, from data/summary/
 ```
 
 `key_transfer.py`, `illuminate.py` and `unit_match.py` read `sectors_profile_<model>.json` for both models, so `sectors.py
