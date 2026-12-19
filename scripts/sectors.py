@@ -69,7 +69,7 @@ from neuron_lens.catalog import (
     vocab,
 )
 from neuron_lens.corpus import act_file, lens_docs
-from neuron_lens.neurons import directions, mlp_names
+from neuron_lens.mlp_neurons import directions, mlp_names
 from neuron_lens.weights import tensors
 
 warnings.filterwarnings("ignore")

@@ -45,7 +45,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).parent))
 import illuminate as IL  # noqa: E402
-from neuron_lens import anatomy, arch, catalog, metric, neurons  # noqa: E402
+from neuron_lens import anatomy, arch, catalog, metric, mlp_neurons  # noqa: E402
 from neuron_lens.corpus import DOC_CHARS, act_file  # noqa: E402
 from neuron_lens.weights import tensors  # noqa: E402
 
@@ -362,8 +362,8 @@ def stage_maps(pairs_=((12, 8), (20, 14), (28, 22), (36, 28)), eps=1e-3, ns=3000
                 "rot": rand_rot(len(sB), len(sA))}
         row = {"LA": la, "LB": lb, "train_keys": len(train)}
         actA, actB = acts_of("gemma", la), acts_of("qwen", lb)
-        WA = neurons.directions(A, la)["write"].float() / sA[:, None]
-        WB = neurons.directions(B, lb)["write"].float() / sB[:, None]
+        WA = mlp_neurons.directions(A, la)["write"].float() / sA[:, None]
+        WB = mlp_neurons.directions(B, lb)["write"].float() / sB[:, None]
         WB = WB / WB.norm(dim=0, keepdim=True)
         pick = sample(actA)
         nA = torch.tensor([n for n, _ in pick])
@@ -378,9 +378,9 @@ def stage_maps(pairs_=((12, 8), (20, 14), (28, 22), (36, 28)), eps=1e-3, ns=3000
         rp = torch.randint(0, WB.shape[1], (len(pick),), generator=g0)
         row["W:random"] = score(pick, [(int(b), 1 if i % 2 else -1) for i, b in enumerate(rp)], actA, actB)
         actA, actB = acts_of("gemma", la + 1), acts_of("qwen", lb + 1)
-        fa, fb = neurons.n_neurons(A, la + 1), neurons.n_neurons(B, lb + 1)
-        CA = neurons.poles(A, la + 1, lobes_of(actA, fa))["cov"] * sA[None, :]
-        CB = neurons.poles(B, lb + 1, lobes_of(actB, fb))["cov"] * sB[None, :]
+        fa, fb = mlp_neurons.n_neurons(A, la + 1), mlp_neurons.n_neurons(B, lb + 1)
+        CA = mlp_neurons.poles(A, la + 1, lobes_of(actA, fa))["cov"] * sA[None, :]
+        CB = mlp_neurons.poles(B, lb + 1, lobes_of(actB, fb))["cov"] * sB[None, :]
         CB = CB / CB.norm(dim=1, keepdim=True)
         pick = sample(actA)
         rA = torch.tensor([n if p == 1 else fa + n for n, p in pick])
@@ -404,7 +404,7 @@ IL_PAIRS = [(4, 6), (8, 12), (14, 20), (22, 28), (28, 36)]  # (Qwen, Gemma): ill
 
 def lobes(m, L):
     t = pq.read_table(catalog.neuron_table("acts", L, M[m]), columns=["neuron", "pole", "neg_lobe"]).to_pandas()
-    f = neurons.n_neurons(M[m], L)
+    f = mlp_neurons.n_neurons(M[m], L)
     lob = torch.ones(2 * f)
     nn = t.neuron.values.astype(np.int64)
     lob[torch.from_numpy(np.where(t.pole.values > 0, nn, f + nn))] = torch.from_numpy(
@@ -419,8 +419,8 @@ def unit_vectors(m, rows, L0):
     W, R = torch.zeros(len(rows), len(s)), torch.zeros(len(rows), len(s))
     rows = rows.reset_index(drop=True)
     for L, grp in rows.groupby("layer"):
-        f = neurons.n_neurons(M[m], int(L))
-        pl = neurons.poles(M[m], int(L), lobes(m, int(L)))
+        f = mlp_neurons.n_neurons(M[m], int(L))
+        pl = mlp_neurons.poles(M[m], int(L), lobes(m, int(L)))
         n = torch.from_numpy(grp.neuron.values.astype(np.int64))
         p = torch.from_numpy(grp.pole.values.astype(np.float32))
         ix = torch.from_numpy(grp.index.values.astype(np.int64))
@@ -601,7 +601,7 @@ def stage_translate(back=5):
 
     def writes(m, L):
         if (m, L) not in Ws:
-            Ws[(m, L)] = neurons.directions(M[m], L)["write"].float()
+            Ws[(m, L)] = mlp_neurons.directions(M[m], L)["write"].float()
         return Ws[(m, L)]
 
     def contribution(m, rows, acts_from=None, scale=None):
