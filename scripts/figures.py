@@ -9,7 +9,7 @@
 - ``22_sector_costs``: Qwen3-8B's loss with the core, d, or all but the core put at their means, at every layer
   (``sectors_depth_qwen3-8b.json``).
 
-They are drawn in Ledger, Standard Logits' design language, as neuron-lens's figures are (its Wix Madefor faces, at static
+They are drawn in Logprob, Standard Logits' design language, as neuron-lens's figures are (its Wix Madefor faces, at static
 weights, in ``scripts/fonts``). The sectors keep one colour each: r the R-lens's cyan and s the S-lens's violet (as
 neuron-lens draws the two lenses), c a deep blue between them, d the ink, n a light grey (dashed where it is a line, and
 always labelled). Checked with the data-viz validator on every pair: colour-blind ΔE 12.1 or more, normal vision 18.4 or
@@ -61,7 +61,7 @@ def _from_oklab(lab) -> tuple:
 
 
 def mix(a, b, share: float) -> tuple:
-    """CSS ``color-mix(in oklch, a share, b)``, as Ledger mixes its tints: lightness, chroma and hue apart."""
+    """CSS ``color-mix(in oklch, a share, b)``, as Logprob mixes its tints: lightness, chroma and hue apart."""
     (la, ca, ha), (lb, cb, hb) = [(lab[0], math.hypot(lab[1], lab[2]), math.atan2(lab[2], lab[1]))
                                   for lab in (_oklab(a), _oklab(b))]
     if ca < 0.02:  # a neutral has no hue to carry: take the other's
@@ -74,7 +74,7 @@ def mix(a, b, share: float) -> tuple:
     return _from_oklab(np.array([L, C * math.cos(H), C * math.sin(H)]))
 
 
-# Ledger (github.com/stdlogits/ledger, DESIGN.md): white paper, two washes, three inks, the depth ramp from violet to
+# Logprob (github.com/stdlogits/logprob, DESIGN.md): white paper, two washes, three inks, the depth ramp from violet to
 # cyan; no lines around anything, and colour marks data, never text.
 PAPER, WASH, WASH2 = "#ffffff", "#f4f5f7", "#ebedf1"
 INK, INK2, INK3 = "#0e1117", "#464f61", "#636b7d"
@@ -84,7 +84,7 @@ NORMC = "#a9afbb"
 SECTOR = {"c": CORE, "r": LATE, "s": DEEP, "d": INK, "n": NORMC}
 GLOSS = {"c": "core: both lenses' top 11%", "r": "R-lens's top 11% only", "s": "S-lens's top 11% only",
          "d": "dark: neither", "n": "norm coordinates"}
-FONTS = Path(__file__).parent / "fonts"  # Ledger's Wix Madefor faces at static weights (SIL Open Font License)
+FONTS = Path(__file__).parent / "fonts"  # Logprob's Wix Madefor faces at static weights (SIL Open Font License)
 for _f in sorted(FONTS.glob("*.ttf")):
     matplotlib.font_manager.fontManager.addfont(str(_f))
 TEXT = ["Wix Madefor Text", "Arial Unicode MS", "DejaVu Sans"]
@@ -488,7 +488,7 @@ FIGS = {"depth": fig_depth, "map": fig_map, "overlap": fig_overlap, "costs": fig
 def readme() -> None:
     out = ["# Figures", "",
            ("Drawn by `scripts/figures.py` from `data/summary/` (no model). Each figure's footer names its findings "
-           "section and source. They are drawn in [Ledger](https://github.com/stdlogits/ledger), as neuron-lens's figures "
+           "section and source. They are drawn in [Logprob](https://github.com/stdlogits/logprob), as neuron-lens's figures "
            "are: r in the R-lens's cyan, s in the S-lens's violet, c, the core both lenses share, in a deep blue between "
            "them, d in the ink and the norm coordinates n in a light grey."), ""]
     for i, (name, title, caption) in enumerate(CAPTIONS, 1):

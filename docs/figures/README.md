@@ -1,6 +1,6 @@
 # Figures
 
-Drawn by `scripts/figures.py` from `data/summary/` (no model). Each figure's footer names its findings section and source. They are drawn in [Ledger](https://github.com/stdlogits/ledger), as neuron-lens's figures are: r in the R-lens's cyan, s in the S-lens's violet, c, the core both lenses share, in a deep blue between them, d in the ink and the norm coordinates n in a light grey.
+Drawn by `scripts/figures.py` from `data/summary/` (no model). Each figure's footer names its findings section and source. They are drawn in [Logprob](https://github.com/stdlogits/logprob), as neuron-lens's figures are: r in the R-lens's cyan, s in the S-lens's violet, c, the core both lenses share, in a deep blue between them, d in the ink and the norm coordinates n in a light grey.
 
 ## 1. The coordinate sectors along depth: the core holds the readout through mid-depth, then gives it up to r and d
 
