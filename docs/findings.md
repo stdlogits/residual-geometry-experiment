@@ -257,7 +257,7 @@ does. The S-lens names its top firings' token at a median of 0.00-0.06 (90th per
 Olmicro; rotations 0.03-0.13), and the R-lens the next token at a 90th percentile of 0.00-0.11 in Qwen and Gemma and
 0.30-0.36 in Olmicro, where rotations do as well (0.28-0.36). The exception is Gemma's L28, where for a tenth of these
 coordinates the S-lens names the firing token in 0.39 or more of their top firings (rotations 0.03; 0.05-0.06 at L12 and
-L20). The readout leans on the coordinates only in part: the block's top 10% of coordinates carry 0.28-0.59 of its
+L20), mostly on format tokens (below). The readout leans on the coordinates only in part: the block's top 10% of coordinates carry 0.28-0.59 of its
 readout, a random basis 0.15-0.27 and the block's own eigenbasis 0.54-1.0 (Olmicro the lowest, 0.54-0.64). Its units are
 sparse directions across many coordinates. ICA sources fitted on half the documents have kurtosis 4.3-11.8 on the other
 half (90th percentile 11-46), their top firings share a token (90th percentile 0.50-0.97), and 90% of a source's weight
