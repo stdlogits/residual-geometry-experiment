@@ -2,12 +2,14 @@
 ``docs/figures/`` (PNG, light), with ``docs/figures/README.md``: each figure's caption.
 
 - ``22_sectors_depth``: each sector's size, share of the R-lens readout, share of the residual's energy, current-token
-  share and persistence, at every layer of Qwen3-8B and Gemma 4 12B (``sectors_profile_<model>.json``).
+  share and persistence, at every layer of Qwen3-8B, Gemma 4 12B and Olmicro-2.7B (``sectors_profile_<model>.json``).
 - ``22_sector_map``: every coordinate's sector at every layer, the coordinates that are ever outside d, sorted.
 - ``22_sector_overlap``: how far the core and each lens's top 11% at one layer are the same coordinates at another
   (Jaccard, every pair of layers).
 - ``22_sector_costs``: Qwen3-8B's loss with the core, d, or all but the core put at their means, at every layer
   (``sectors_depth_qwen3-8b.json``).
+- ``22_held_core``: Briggs's held-block tests on each layer's core, for each model with a ``sectors_held_<model>.json``
+  (one position, the copy transplant, homonyms).
 
 They are drawn in Logprob, Standard Logits' design language, as neuron-lens's figures are (its Wix Madefor faces, at static
 weights, in ``scripts/fonts``). The sectors keep one colour each: r the R-lens's cyan and s the S-lens's violet (as
@@ -39,6 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "data" / "summary"
 OUT = ROOT / "docs" / "figures"
 MODELS = [("Qwen/Qwen3-8B", "qwen3-8b", "Qwen3-8B"), ("google/gemma-4-12B", "gemma-4-12b", "Gemma 4 12B")]
+OLMICRO = ("allenai/Olmicro-2.7B-base", "olmicro-2.7b-base", "Olmicro-2.7B")  # profile, basis and held only
 
 
 def _oklab(color) -> np.ndarray:
@@ -215,7 +218,7 @@ def fig_depth() -> None:
     rows = [("size", "coordinates"), ("readout", "share of the R-lens readout"),
             ("energy", "share of the residual's energy"), ("token", "current-token share"),
             ("persist", "persistence, four layers on")]
-    fig = plt.figure(figsize=(10.4, 12.6), dpi=100)
+    fig = plt.figure(figsize=(14.6, 12.6), dpi=100)
     top = header(fig, "The coordinate sectors along depth: the core holds the readout through mid-depth, then gives it "
                       "up to r and d",
                  "At every layer, each of the five sectors that the R-lens's and the S-lens's top 11% of coordinates cut "
@@ -224,8 +227,8 @@ def fig_depth() -> None:
                  "outside the sink positions. Current token: the median coordinate's held-out R² from its token's mean (no "
                  "lens). Persistence: a coordinate's median correlation with itself four layers on.")
     legend_row(fig, top - 0.012, "crsdn")
-    gs = fig.add_gridspec(len(rows), 2, left=0.075, right=0.955, top=top - 0.075, bottom=0.05, hspace=0.32, wspace=0.16)
-    for j, (model, stem, name) in enumerate(MODELS):
+    gs = fig.add_gridspec(len(rows), 3, left=0.055, right=0.965, top=top - 0.075, bottom=0.05, hspace=0.32, wspace=0.2)
+    for j, (model, stem, name) in enumerate(MODELS + [OLMICRO]):
         P = profile(stem)
         nL = len(P["layers"])
         x = np.arange(nL)
@@ -276,12 +279,12 @@ def fig_depth() -> None:
             end_labels(ax, ends)
     finish(fig, "22_sectors_depth",
            "The coordinate sectors along depth: the core holds the readout through mid-depth, then gives it up to r and d",
-           "findings §22; data/summary/sectors_profile_{qwen3-8b,gemma-4-12b}.json",
+           "findings §22; data/summary/sectors_profile_{qwen3-8b,gemma-4-12b,olmicro-2.7b-base}.json",
            depth_caption())
 
 
 def depth_caption() -> str:
-    q, g = profile("qwen3-8b")["layers"], profile("gemma-4-12b")["layers"]
+    q, g, o = (profile(s)["layers"] for s in ("qwen3-8b", "gemma-4-12b", OLMICRO[1]))
     rng = lambda L, k, f, a, b: f"{min(f(L[i][k]) for i in range(a, b + 1)):.2f}-{max(f(L[i][k]) for i in range(a, b + 1)):.2f}"
     ro = lambda e: e["readout"]
     return (f"Qwen3-8B's core is {q[8]['c']['count']} coordinates at L8 and shrinks to {q[-1]['c']['count']} at L35 as "
@@ -290,8 +293,13 @@ def depth_caption() -> str:
             f"carries {rng(g, 'c', ro, 1, 7)} at L1-L7, collapses at L8-L10, and returns at L11 with its norm "
             f"coordinate, which then holds most of the residual's energy ({rng(g, 'n', lambda e: e['energy'], 12, 26)} "
             f"at L12-L26); late, d holds the most readout ({rng(g, 'd', ro, 40, 46)} at L40-L46). Of c, r, s and d, the "
-            f"core is the most token-bound and the most persistent through mid-depth in both models; Gemma's L4-L10 keep "
-            f"almost nothing four layers on.")
+            f"core is the most token-bound and the most persistent through mid-depth in all three models; Gemma's L4-L10 "
+            f"keep almost nothing four layers on. Olmicro-2.7B's core, {min(e['c']['count'] for e in o[4:13])}-{max(e['c']['count'] for e in o[4:13])} "
+            f"coordinates at L4-L12, carries {rng(o, 'c', ro, 1, 6)} of the readout at L1-L6 and gives it up gradually, to "
+            f"{o[24]['c']['readout']:.2f} at L24. It is loud, holding about twice its share of the "
+            f"residual's energy ({rng(o, 'c', lambda e: e['energy'], 4, 16)} of it at L4-L16), and it has almost no norm "
+            f"coordinates: its n is {min(e['n']['count'] for e in o[:-1])}-{max(e['n']['count'] for e in o[:-1])} "
+            f"coordinates a layer, massive at the sinks' positions.")
 
 
 def order(S: np.ndarray) -> tuple[np.ndarray, list[tuple[str, int, int]]]:
@@ -482,7 +490,111 @@ def fig_costs() -> None:
            f"mid-depth and most at the end, where removing it at one position costs as much as removing it everywhere.")
 
 
-FIGS = {"depth": fig_depth, "map": fig_map, "overlap": fig_overlap, "costs": fig_costs}
+HELD_MODELS = MODELS + [OLMICRO]
+
+
+def fig_held() -> None:
+    have = [(m, s, n) for m, s, n in HELD_MODELS if (SUMMARY / f"sectors_held_{s}.json").exists()]
+    fig = plt.figure(figsize=(4.2 + 3.6 * len(have), 10.6), dpi=100)
+    title = "The core holds the current token through mid-depth, and hands it on"
+    top = header(fig, title,
+                 "Briggs's tests of a held token block, run on each layer's core (findings §22). Top: one position's "
+                 "prediction (position 100 of 64 held-out documents), against the clean model's, with the core put at "
+                 "its means there or with everything but the core and n put at theirs. Middle: a copy prompt "
+                 "(\"Word: <a>. Again:\") whose word gets coordinates from another word in another sentence, and how "
+                 "often the model then copies the donor's word. Bottom: \"The <word> is a\" for 12 homonyms, the word's "
+                 "coordinates taken from a context of either sense; how far the next token's odds move between the two "
+                 "senses' words. Random sets are as large as the core, outside n.")
+    legend_row(fig, top - 0.012, "", [
+        Line2D([], [], color=CORE, lw=2.2, label="the core"),
+        Line2D([], [], color=INK, lw=2.2, label="every other coordinate"),
+        Line2D([], [], color=INK3, lw=1.2, ls=(0, (2, 2)), label="random, as many as the core"),
+        Line2D([], [], color=INK3, lw=1.0, label="the whole residual")])
+    gs = fig.add_gridspec(3, len(have), left=0.11 if len(have) == 1 else 0.07, right=0.86 if len(have) == 1 else 0.93,
+                          top=top - 0.075, bottom=0.06, hspace=0.3, wspace=0.28)
+    for j, (model, stem, name) in enumerate(have):
+        H = summary(f"sectors_held_{stem}.json")
+        one, tr, hom = H["one_position"]["layers"], H["transplant"]["layers"], H["homonyms"]["layers"]
+        nL = arch.text_config(model).num_hidden_layers
+        rand = lambda D, L, key: float(np.mean([D[str(L)][f"{key} {i}"]["kl"] for i in (0, 1)]))
+        x = sorted(int(k) for k in one)
+        ax = fig.add_subplot(gs[0, j])
+        lines = [([one[str(L)]["ablate core"]["kl"] for L in x], CORE, "-", 1.6, "core removed"),
+                 ([one[str(L)]["keep core"]["kl"] for L in x], CORE, (0, (4, 2)), 1.6, "only core kept"),
+                 ([rand(one, L, "ablate random core") for L in x], INK3, (0, (2, 2)), 1.2, "random removed"),
+                 ([rand(one, L, "keep random core") for L in x], INK3, (0, (4, 2)), 1.2, "only random kept")]
+        for y, color, ls, lw, _ in lines:
+            ax.plot(x, y, color=color, ls=ls, lw=lw, zorder=3 if color == CORE else 2)
+        ax.set_yscale("log")
+        ax.set_ylim(2e-3, 12)
+        ax.set_title(name, pad=16)
+        if j == 0:
+            ax.set_ylabel("KL from the clean prediction (nats)")
+        bands(ax, model, nL, names=True)
+        layer_axis(ax, nL, label=False)
+        end_labels(ax, [(x[-1], y[-1], lab) for y, *_, lab in lines])
+        x = sorted(int(k) for k in tr)
+        ax = fig.add_subplot(gs[1, j])
+        lines = [([tr[str(L)]["core"]["donor"] for L in x], CORE, "-", 1.6, "core"),
+                 ([tr[str(L)]["rest of core"]["donor"] for L in x], INK, "-", 1.6, "every other"),
+                 ([float(np.mean([tr[str(L)][f"random core {i}"]["donor"] for i in (0, 1)])) for L in x], INK3, (0, (2, 2)), 1.2, "random"),
+                 ([tr[str(L)]["all"]["donor"] for L in x], INK3, "-", 1.0, "whole")]
+        for y, color, ls, lw, _ in lines:
+            ax.plot(x, y, color=color, ls=ls, lw=lw, zorder=3 if color != INK3 else 2)
+        ax.set_ylim(-0.04, 1.06)
+        if j == 0:
+            ax.set_ylabel(f"copies the donor's word\n(share of {H['transplant']['n']} prompts)")
+        bands(ax, model, nL, names=False)
+        layer_axis(ax, nL, label=False)
+        x = sorted(int(k) for k in hom)
+        ax = fig.add_subplot(gs[2, j])
+        lines = [([hom[str(L)]["core"]["mean"] for L in x], CORE, "-", 1.6, "core"),
+                 ([hom[str(L)]["rest of core"]["mean"] for L in x], INK, "-", 1.6, "every other"),
+                 ([hom[str(L)]["random core 0"]["mean"] for L in x], INK3, (0, (2, 2)), 1.2, "random"),
+                 ([hom[str(L)]["all"]["mean"] for L in x], INK3, "-", 1.0, "whole")]
+        for y, color, ls, lw, _ in lines:
+            ax.plot(x, y, color=color, ls=ls, lw=lw, zorder=3 if color != INK3 else 2)
+        ax.axhline(0, color=INK3, lw=0.8, zorder=1)
+        if j == 0:
+            ax.set_ylabel("sense carried (nats, mean of 12)")
+        bands(ax, model, nL, names=False)
+        layer_axis(ax, nL, label=True)
+    finish(fig, "22_held_core", title,
+           "findings §22; data/summary/sectors_held_" + ("{" + ",".join(s for _, s, _ in have) + "}" if len(have) > 1 else have[0][1]) + ".json",
+           held_caption(have))
+
+
+def held_caption(have) -> str:
+    out = []
+    for model, stem, name in have:
+        H = summary(f"sectors_held_{stem}.json")
+        one, tr, hom = H["one_position"]["layers"], H["transplant"]["layers"], H["homonyms"]["layers"]
+        Ls = sorted(int(L) for L in tr)
+        held = [L for L in Ls if tr[str(L)]["core"]["donor"] >= 0.95]
+        gone = next(L for L in Ls if L > max(held) and tr[str(L)]["core"]["donor"] < 0.5)
+        rest = max(tr[str(L)]["rest of core"]["donor"] for L in held)
+        mid = max((int(L) for L in one), key=lambda L: one[str(L)]["ablate core"]["kl"])
+        cross = next(int(L) for L in sorted(one, key=int) if one[L]["keep core"]["kl"] > one[L]["ablate core"]["kl"] and int(L) > 4)
+        best = max((int(L) for L in hom), key=lambda L: hom[str(L)]["core"]["mean"])
+        most = max((int(L) for L in hom), key=lambda L: hom[str(L)]["all"]["mean"])
+        h, m = hom[str(best)], hom[str(most)]
+        rnd = lambda L, k: np.mean([one[str(L)][f"{k} random core {i}"]["kl"] for i in (0, 1)])
+        out.append(f"In {name} the core's coordinates carry the word into the copy: the donor's word comes out in "
+                   f"{min(tr[str(L)]['core']['donor'] for L in held):.2f} or more of the prompts at L{min(held)}-L{max(held)}, "
+                   + ("and never with every other coordinate patched there. " if rest == 0 else
+                      f"and in at most {rest:.2f} with every other coordinate patched there. ")
+                   + f"At one position the core carries what the position predicts: at L{mid}, removing it moves the "
+                   f"prediction by {one[str(mid)]['ablate core']['kl']:.2f} nats of KL and keeping only it by "
+                   f"{one[str(mid)]['keep core']['kl']:.2f} (random sets of its size: {rnd(mid, 'ablate'):.3f} and "
+                   f"{rnd(mid, 'keep'):.2f}). From L{cross} keeping only the core costs more than removing it, and from "
+                   f"L{gone} its coordinates no longer carry the word. A homonym's sense rides on both: at L{best}, the "
+                   f"core's best layer, the core carries {h['core']['mean']:.1f} nats of the whole residual's "
+                   f"{h['all']['mean']:.1f} and every other coordinate {h['rest of core']['mean']:.1f}; at L{most}, where the "
+                   f"whole residual carries most ({m['all']['mean']:.1f}), the core carries {m['core']['mean']:.1f}.")
+    return " ".join(out)
+
+
+FIGS = {"depth": fig_depth, "map": fig_map, "overlap": fig_overlap, "costs": fig_costs, "held": fig_held}
 
 
 def readme() -> None:

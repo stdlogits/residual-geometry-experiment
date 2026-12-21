@@ -1,0 +1,32 @@
+[     7s] 12192 positions, 0 at sinks
+[     8s] L0: c 131 r 37 s 37 d 1327 n 4 | top 11% 0.87 (random basis 0.30)
+[     8s] L1: c 125 r 43 s 43 d 1320 n 5 | top 11% 0.84
+[     8s] L2: c 124 r 44 s 44 d 1322 n 2 | top 11% 0.81
+[     8s] L3: c 120 r 48 s 48 d 1318 n 2 | top 11% 0.82
+[     9s] L4: c 150 r 18 s 18 d 1346 n 4 | top 11% 0.89 (random basis 0.24)
+[     9s] L5: c 152 r 16 s 16 d 1349 n 3 | top 11% 0.87
+[     9s] L6: c 151 r 17 s 17 d 1349 n 2 | top 11% 0.84
+[     9s] L7: c 148 r 20 s 20 d 1346 n 2 | top 11% 0.80
+[     9s] L8: c 146 r 22 s 22 d 1341 n 5 | top 11% 0.77 (random basis 0.23)
+[     9s] L9: c 145 r 23 s 23 d 1341 n 4 | top 11% 0.76
+[     9s] L10: c 145 r 23 s 23 d 1343 n 2 | top 11% 0.73
+[     9s] L11: c 145 r 23 s 23 d 1343 n 2 | top 11% 0.71
+[     9s] L12: c 143 r 25 s 25 d 1341 n 2 | top 11% 0.69 (random basis 0.26)
+[     9s] L13: c 137 r 31 s 31 d 1334 n 3 | top 11% 0.66
+[     9s] L14: c 135 r 33 s 33 d 1332 n 3 | top 11% 0.64
+[     9s] L15: c 137 r 31 s 31 d 1334 n 3 | top 11% 0.63
+[    10s] L16: c 128 r 40 s 40 d 1326 n 2 | top 11% 0.58 (random basis 0.23)
+[    10s] L17: c 120 r 48 s 48 d 1317 n 3 | top 11% 0.52
+[    10s] L18: c 115 r 53 s 53 d 1312 n 3 | top 11% 0.47
+[    10s] L19: c 112 r 56 s 56 d 1308 n 4 | top 11% 0.42
+[    10s] L20: c 104 r 64 s 64 d 1301 n 3 | top 11% 0.37 (random basis 0.18)
+[    10s] L21: c 96 r 72 s 72 d 1293 n 3 | top 11% 0.32
+[    10s] L22: c 79 r 89 s 89 d 1277 n 2 | top 11% 0.28
+[    10s] L23: c 68 r 100 s 100 d 1265 n 3 | top 11% 0.25
+[    10s] L24: c 61 r 107 s 107 d 1259 n 2 | top 11% 0.24 (random basis 0.14)
+[    10s] L25: c 65 r 103 s 103 d 1264 n 1 | top 11% 0.23
+[    10s] L26: c 75 r 93 s 93 d 1274 n 1 | top 11% 0.22
+[    10s] L27: c 85 r 83 s 83 d 1284 n 1 | top 11% 0.23
+[    10s] L28: c 92 r 76 s 76 d 1291 n 1 | top 11% 0.26 (random basis 0.13)
+[    11s] L29: c 97 r 71 s 71 d 1287 n 10 | top 11% 0.48
+[    11s] groups: L0-L2: 72; L25-L27: 19

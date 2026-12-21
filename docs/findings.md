@@ -214,11 +214,14 @@ ablations' `dark_sector_{trace,bands,comprehend}_dd_qwen3-8b.*`.
 
 ### §22. Coordinate sectors: where the residual keeps what the lenses read
 
-**Setup** ([`scripts/sectors.py`](../scripts/sectors.py): Qwen3-8B and Gemma 4 12B in bf16 on Apple silicon, statistics in fp32; the lenses of
-record). Briggs (2026, [1](https://www.lesswrong.com/posts/7cmQGtJu4nXsi6pPu/an-attempt-at-top-down-interpretability),
-[2](https://www.lesswrong.com/posts/SH7AnKDAiFFsNDWkq/j-lens-preferentially-reads-from-coordinate-aligned)) finds that in
+**Setup** ([`scripts/sectors.py`](../scripts/sectors.py): Qwen3-8B, Gemma 4 12B and Olmicro-2.7B (base) in bf16 on Apple
+silicon, statistics in fp32; the lenses of record). Briggs (2026, [1](https://www.lesswrong.com/posts/7cmQGtJu4nXsi6pPu/an-attempt-at-top-down-interpretability),
+[2](https://www.lesswrong.com/posts/SH7AnKDAiFFsNDWkq/j-lens-preferentially-reads-from-coordinate-aligned),
+[3](https://www.lesswrong.com/posts/JfCBrTKsNzH9Kj4iH/the-residual-stream-is-already-clean-an-exploration)) finds that in
 Gemma-4-31B-base about 600 small, stable raw coordinates of the residual, and 530 more after two thirds of the depth, carry
-80-95% of a J-lens readout. This section asks the same of both models and both lenses. On 96 DCLM documents (positions 1+;
+80-95% of a J-lens readout. This section asks the same of these models and both lenses. Olmicro has Gemma 4's sandwich
+norms (a norm on each sublayer's output as well as its input) without Gemma's per-layer scale; it runs the profile,
+the look inside the block and the held tests below. On 96 DCLM documents (positions 1+;
 the sinks' positions, [§9](https://github.com/stdlogits/neuron-lens/blob/main/docs/findings/units-in-context.md#9-attention-sinks-the-outputs-temperature-and-entropy-neurons), out of the statistics), each coordinate of a layer's output gets its signed share of the R-lens
 readout (`Σ_t h_i (A h)_i / Σ_t hᵀ A h`, `A = Jᵀ W̄ᵀ W̄ J`, `W̄` the kept unembedding times the final norm's weight: the
 shares sum to one and need no metric), its S-lens token share (the squared correlation over positions with the current
@@ -231,51 +234,69 @@ ablated. To ablate a set is to put its coordinates at their means over 64 other 
 first; 64 more documents are scored (positions 16-126).
 
 **The readout sits on a block of coordinates, and writes avoid it.** Picked on half the documents and scored on the other,
-the top 11% of coordinates carry 0.74-0.84 of the R-lens readout at Qwen3-8B's L8-L20 and 0.82-0.97 at Gemma 4's L12-L28,
-against about 0.1 for random coordinates and 0.17-0.33 for the best 11% of a random basis: the block belongs to the
-coordinates, not to any subspace a rotation would find as well. Toward the output it loosens (0.52-0.62 at Qwen's L28-L35,
-0.34-0.46 at Gemma's L40-L44).
+the top 11% of coordinates carry 0.74-0.84 of the R-lens readout at Qwen3-8B's L8-L20, 0.82-0.97 at Gemma 4's L12-L28
+and 0.69-0.89 at Olmicro's L0-L12, against 0.06-0.21 for random coordinates and 0.17-0.33 for the best 11% of a random
+basis: the block belongs to the coordinates, not to any subspace a rotation would find as well. Toward the output it
+loosens (0.52-0.62 at Qwen's L28-L35, 0.34-0.46 at Gemma's L40-L44, 0.22-0.37 at Olmicro's L20-L28).
 - **It persists, and writes avoid it.** The core keeps its content four layers on at 0.90-0.95 through Qwen's L8-L28,
-  where d keeps 0.30-0.67; the weights write to the top 11% at 0.08-0.19 of their size elsewhere, against the residual's
-  scale (Qwen's L8-L28; Gemma's L12-L28, 0.02-0.35).
-- **The two models build it two ways.** Qwen3-8B makes it loud: there the residual's variance is 4-8 times the rest's,
-  the weights write there at ordinary size (MLP rows 0.6-0.9 times) and the final norm weighs it like any coordinate
-  (0.87-1.2 times). Gemma 4 at L28 makes it quiet, as Briggs's model does: a fifth of the rest's variance, writes cut
-  66-fold by the post-norms, a final norm weighing it 37 times as much (at L20 it is loud, 19 times the variance).
+  where d keeps 0.30-0.67 (Olmicro's L4-L16: 0.91-0.98, d 0.44-0.58); the weights write to the top 11% at 0.08-0.19 of
+  their size elsewhere, against the residual's scale (Qwen's L8-L28; Gemma's L12-L28, 0.02-0.35; Olmicro's L8-L16,
+  0.02-0.07).
+- **The models build it in different ways.** Qwen3-8B makes it loud: there the residual's variance is 4-8 times the
+  rest's, the weights write there at ordinary size (MLP rows 0.6-0.9 times) and the final norm weighs it like any
+  coordinate (0.87-1.2 times). Gemma 4 at L28 makes it quiet, as Briggs's model does: a fifth of the rest's variance,
+  writes cut 66-fold by the post-norms, a final norm weighing it 37 times as much (at L20 it is loud, 19 times the
+  variance). Olmicro mixes the two: loud as in Qwen (1.9-2.6 times the variance at L8-L16), its writes cut by the
+  post-norms as in Gemma (4- to 20-fold), and read by the final norm like any coordinate (0.90-0.96 times).
 
-**Inside the block the units are rotated** (Qwen's L8, L14, L22; Gemma's L12, L20, L28). A single coordinate is no unit:
-its activation is Gaussian (kurtosis 3.1-3.4) and its top firings share a token barely more than a random rotation of
-the block's coordinates does (median 0.09-0.19 against 0.06-0.12). The readout leans on the coordinates only in part:
-the block's top 10% of coordinates carry 0.28-0.59 of its readout, a random basis 0.15-0.27 and the block's own
-eigenbasis 0.81-1.0. Its units are sparse directions across many coordinates. ICA sources fitted on half the documents
-have kurtosis 4.3-11.8 on the other half (90th percentile 13-46), their top firings share a token (90th percentile
-0.50-0.97), and 90% of a source's weight takes 172-198 of the block's 422-450 coordinates, as for a random direction
-(187-202). They are features of the current token (and, of, in, digits, months, countries, byte-fallback pieces), the
-S-lens names a source's firing token at every depth tested (90th percentile 0.77-1.00), past the L8 where [§7](https://github.com/stdlogits/neuron-lens/blob/main/docs/findings/reading-neurons.md#7-the-input-side)'s reads
-fade, and the R-lens read names what follows (in: the, various; and: others, alike; a month: times of day). Neurons are
-no more aligned with coordinates: the kurtosis of a write or gate row over coordinates is 3.03-3.28 against 3.00 after a
-rotation, and rebuilding a write's R-lens read to cosine 0.5 takes 128-256 coordinates in Qwen and 16-64 in Gemma (a
-random basis, 512-2,048).
+**Inside the block the units are rotated** (Qwen's L8, L14, L22; Gemma's L12, L20, L28; Olmicro's L7, L12, L18). A
+single coordinate is no unit: its activation is Gaussian (kurtosis 3.1-3.4) and its top firings share a token barely
+more than a random rotation of the block's coordinates does (median 0.09-0.19 against 0.06-0.12). Read through the
+lenses (the block's 96 coordinates with the largest readout shares), a coordinate names little more than a rotation
+does. The S-lens names its top firings' token at a median of 0.00-0.06 (90th percentile 0.08-0.13 in Qwen, 0.16-0.25 in
+Olmicro; rotations 0.03-0.13), and the R-lens the next token at a 90th percentile of 0.00-0.11 in Qwen and Gemma and
+0.30-0.36 in Olmicro, where rotations do as well (0.28-0.36). The exception is Gemma's L28, where for a tenth of these
+coordinates the S-lens names the firing token in 0.39 or more of their top firings (rotations 0.03; 0.05-0.06 at L12 and
+L20). The readout leans on the coordinates only in part: the block's top 10% of coordinates carry 0.28-0.59 of its
+readout, a random basis 0.15-0.27 and the block's own eigenbasis 0.54-1.0 (Olmicro the lowest, 0.54-0.64). Its units are
+sparse directions across many coordinates. ICA sources fitted on half the documents have kurtosis 4.3-11.8 on the other
+half (90th percentile 11-46), their top firings share a token (90th percentile 0.50-0.97), and 90% of a source's weight
+takes 172-198 of the block's 422-450 coordinates in Qwen and Gemma and 73-75 of Olmicro's 168, as for a random direction
+(187-202, 75-76). They are features of the current token (and, of, in, digits, months, countries, byte-fallback pieces),
+the S-lens names a source's firing token at every depth tested (90th percentile 0.77-1.00), past the L8 where
+[§7](https://github.com/stdlogits/neuron-lens/blob/main/docs/findings/reading-neurons.md#7-the-input-side)'s reads fade,
+and the R-lens read names what follows (in: the, various; and: others, alike; a month: times of day). Neurons are no
+more aligned with coordinates: the kurtosis of a write or gate row over coordinates is 3.03-3.28 against 3.00 after a
+rotation (Olmicro 3.03-3.08), and rebuilding a write's R-lens read to cosine 0.5 takes 128-256 coordinates in Qwen,
+16-64 in Gemma and 32-128 in Olmicro (a random basis, 128-2,048).
 
 **The two lenses meet in a persistent core; the norm coordinates are a kind apart.**
-- **The core.** c is 290-365 coordinates at Qwen's L4-L20 and 190-235 at Gemma's L12-L28. Against either lens's top 11%
-  alone it carries more of the current token (a lens-free token share of 0.23-0.34 against R's 0.12-0.24 at Qwen's
-  L8-L20, 0.51-0.62 against 0.16-0.27 at Gemma's L16-L24) and it is mostly the most persistent coordinates (Jaccard
-  0.58-0.78 with as many of them at Qwen's L4-L20 and 0.68-0.81 at Gemma's L12-L24; chance 0.04).
+- **The core.** c is 290-365 coordinates at Qwen's L4-L20, 190-235 at Gemma's L12-L28 and 128-152 at Olmicro's L4-L16.
+  Against either lens's top 11% alone it carries more of the current token (a lens-free token share of 0.23-0.34 against
+  R's 0.12-0.24 at Qwen's L8-L20, 0.51-0.62 against 0.16-0.27 at Gemma's L16-L24, 0.33-0.52 against 0.28-0.50 at
+  Olmicro's L4-L16) and it is mostly the most persistent coordinates (Jaccard 0.58-0.78 with as many of them at Qwen's
+  L4-L20, 0.68-0.81 at Gemma's L12-L24 and 0.75-0.91 at Olmicro's L4-L16; chance 0.04).
 - **Lines.** The readout share is one heavy tail with no valley, so the core's size is a choice. Write shielding has
   valleys, in two depth ranges per model, and they cut two groups: Qwen's L0-L11 (179 coordinates) and L23-L35 (286),
   Gemma's L0-L33 (157, 151-152 of them in the core at L16-L24) and L36-L41 (525). Gemma's first group plays the part
-  of Briggs's 279 persistent coordinates, and both late groups that of his 530.
+  of Briggs's 279 persistent coordinates, and both late groups that of his 530. Olmicro's shielding is one long tail
+  through mid-depth, and its valleys cut only L0-L2 (72 coordinates, 69-72 of them in the core at L2-L16) and L25-L27
+  (19).
 - **The norm coordinates.** In Qwen the next layer's input norm reads them at 10⁻³·⁵-10⁻¹⁰ of their share of the energy
   (10⁻⁷·⁵ at the median layer), and every other coordinate with more than its fair share at 10⁻²·⁶ or more. In Gemma 4
   the line is as clear from L13 (10⁻³·⁶-10⁻⁶·³ against 10⁻²·⁹ or more), while at L0-L5 and L9-L12 the read share runs on
-  through it. Qwen's n is mostly coordinate 1838, one of the two dimensions that set the output's temperature ([§9](https://github.com/stdlogits/neuron-lens/blob/main/docs/findings/units-in-context.md#9-attention-sinks-the-outputs-temperature-and-entropy-neurons)): it
-  holds 0.25-0.55 of the residual's energy at L8-L32, and counting the sinks' positions, where the other (2276) is
-  huge, 0.76-0.98 at L16-L28. Gemma's, mostly coordinate 1750, holds 0.53-0.94 at L12-L36.
+  through it. Qwen's n is mostly coordinate 1838, one of the two dimensions that set the output's temperature
+  ([§9](https://github.com/stdlogits/neuron-lens/blob/main/docs/findings/units-in-context.md#9-attention-sinks-the-outputs-temperature-and-entropy-neurons)):
+  it holds 0.25-0.55 of the residual's energy at L8-L32, and counting the sinks' positions, where the other (2276) is
+  huge, 0.76-0.98 at L16-L28. Gemma's, mostly coordinate 1750, holds 0.53-0.94 at L12-L36. Olmicro has almost none (one
+  coordinate at three layers); its n is the two to five coordinates that are massive at its sink positions (817 and 1302
+  through mid-depth, 0.07-0.17 of the energy at L8-L20).
 - **Depth.** Gemma's core forms at L11-L12, with its norm coordinate. An early block (the top 11% carry 0.90-1.03 of the
   readout at L0-L7) gives way at L8-L10 (0.43-0.64), and through L4-L10 nothing in the core persists four layers
   (0.01-0.17); at L12 the top 11% carry 0.97 and the core persists at 0.88. Qwen's core runs the whole depth, largest at
   L8 (365 coordinates) and 127 at L35, while r and s grow from 85 to 323 each as the two lenses' top coordinates part.
+  Olmicro's runs it too (128-152 coordinates at L4-L16, 61 at L24), carrying 0.65-0.86 of the readout at L1-L6 and
+  handing it gradually to d (0.59-0.71 from L20).
 - **Where they part** (every coordinate's sector at every layer; [figures](figures/README.md) 1-3). Late, the R-lens's
   top coordinates leave the core for coordinates that were in d, while the core's coordinates stay in the S-lens's set:
   of Qwen's 311 core coordinates at L16, 189 are s at L32 and 69 still c, and 210 of its 323 r coordinates at L35 were d
@@ -326,6 +347,38 @@ nats a token (clean: 2.72):
   numbers. Removing d at L8-L14, or keeping only the core at L2-L14, repeats §21's early and middle damage: chat answers
   turn into reasoning traces ("Okay, let's see", in 6-10 of 10 chat prompts, none without the core), and at L8-L14 "Who
   are you?" loses the model's name.
+
+**The core passes Briggs's tests of a held token block** (`held`, Olmicro-2.7B at every layer's output;
+[figure 5](figures/README.md)). Briggs ([3](https://www.lesswrong.com/posts/JfCBrTKsNzH9Kj4iH/the-residual-stream-is-already-clean-an-exploration))
+finds in Gemma-4-31B a block of about 600 quiet coordinates that holds the current token. Patched in from another
+context, the block decides which word the model copies, and the rest of the residual doesn't. His tests, run here on
+each layer's core:
+- **Storage.** Olmicro keeps no coordinate quiet. A coordinate's rms spans 2.3-4.4 times from the 1st to the 99th
+  percentile at each layer, and the next norm's view of it (gain times rms) 1.8-5.8 times, where Briggs's Gemma spans
+  orders of magnitude. The core is the loud part (1.3-1.8 times the rest's rms at L4-L16), and the next norm reads it at
+  ordinary gains (0.75-1.22 times). The norms on the sublayers' outputs are what shield it: their gains on the core are
+  0.14-0.55 of their gains elsewhere at L5-L16, least at L12-L15.
+- **One position** (position 100 of the 64 scored documents; KL from the clean prediction). Removing the core there
+  moves the prediction by 0.69-1.44 nats at L4-L15, against 0.007-0.019 for random sets of its size. Keeping only the
+  core and n moves it by 0.09-0.24 (random sets: 1.96-2.32). From L17 keeping only the core costs more than removing it.
+  At L20-L28, removing it costs 0.11-0.17 and keeping only it 1.8-3.3. As in Qwen, the core carries each position's own
+  prediction through mid-depth.
+- **Transplant.** A copy prompt ("Word: house. Again: house. Word: tree. Again: tree. Word: <a>. Again:", 51 one-token
+  nouns, each copied cleanly) gets, at its word, another noun's coordinates from the end of "Yesterday I saw a picture
+  of the <b>". With the core patched in, the model says the donor's word in every prompt at L4-L16 (0.96 at L17, 0.90 at
+  L18, 0.25 at L19, never from L20). With every other coordinate patched in, it never does at L4-L19 and keeps its own
+  word through L16; random sets of the core's size never give the donor's word. The early shielded group (72
+  coordinates, nearly all in the core) carries the donor's word in 0.53-0.71 of the prompts at L4-L17. Patching the
+  whole residual gives the donor's word through L17 and less after, since by then the later positions have read the
+  word. At L0-L3 the core and the rest share the word (the core 0.57-0.75, the rest 0.16-0.47).
+- **Homonyms.** "The <word> is a" is run for 12 one-token homonyms. The word's coordinates come from the end of a
+  sentence that fixes one sense or the other ("Standing in the shallow marsh, a tall white crane" against "Lifting steel
+  beams at the construction site, the yellow crane"). The score is how far the log-odds between the two senses' words
+  (bird, wading, species against machine, lifting, construction, heavy) move between the two donors. The core carries
+  part of the sense. Its share rises to 3.6 nats at L10, where the whole residual carries 7.1 and every other coordinate
+  3.8, and falls with its hold on the word (1.1 at L18, 0.4 at L20). Before that the rest carries nearly all of it: at
+  L5, where the whole residual carries the most (9.6), every other coordinate carries 8.6 and the core 2.2. Random sets
+  of the core's size carry 0.1-1.2.
 
 **Late, the prediction moves into d** (`late`, Qwen3-8B at L20-L35). Qwen's late shielded group (L23-L35, 286 coordinates,
 138 of them outside its early group) plays the part of Briggs's 530, but lies in c, r and s (all but 11-20 of its
@@ -423,21 +476,29 @@ the R-bright sector is centred on it early), but the two cuts weigh d differentl
 1.7-13 times §21's doubly dark sector, whose cut leaves out the parts of d the lens reads, more of them with depth.
 Briggs's three blocks map onto these with one change: the core and Gemma 4's first group play his quiet and persistent
 blocks, but in Qwen the late shielded group carries forward-reading token features while the late prediction sits in d.
+Olmicro's core passes his tests of the quiet block without being quiet. It holds the current word authoritatively from
+L4 to L17 and hands it off at L17-L19, about 0.6 of the depth, where his block hands off at L38-L42 of 60. It is stored
+loud, and the gains of the norms on the sublayers' outputs shield it. Quiet storage read through large gains is then
+one way to keep a block apart. Output norms' gains and Qwen's residual scale are others, and what they share is that
+the quantity is per coordinate (no transplant tested Qwen's core). A word's sense in context is less tied to the block:
+early it sits mostly beside the core, and mid-depth the two share it.
 The factual key bears the split out causally and across models: the entity the layers build at a subject's last token
 lies in d, spread over most of its coordinates within a few hundred directions, and the core holds it only where the
 token is the subject. What a map carries from one model to the other is mostly d, which the two models align, and the
 map needs each model's metric where a model reads quiet coordinates through large gains.
 
-**Limits.** Two models and one corpus: 96 DCLM documents of 128 tokens define the sectors, 64 give the means and 64 are
-scored. The 11% cuts are hard lines on graded measures (write shielding has valleys to cut the groups, the readout share
-none). The ablations, rollouts and late tests are Qwen3-8B's, one layer at a time and to the mean, with one greedy rollout
-a prompt. The S side is the current token's footprint, not the S-lens's reads of earlier tokens. The unit measures are
-from the weights. The ICA sources (96 in the block, 48 in the late group) are fitted on half the documents. The key
-transfer has one dataset, a post-trained Qwen against a base Gemma, success under teacher forcing, donor layers every
-fourth, and few one-token subjects (36-52), of their own kind (countries, companies) and easier to transfer. Compact
-outputs are `data/summary/sectors_{profile,basis,units}_{qwen3-8b,gemma-4-12b}.*`,
-`data/summary/sectors_{unions,depth,late}_qwen3-8b.*` and
-`data/summary/key_transfer_{swap,split,landing,sparse,frames}_{qwen3-8b,gemma-4-12b}.*` (raw-frame fits:
+**Limits.** Three models and one corpus: 96 DCLM documents of 128 tokens define the sectors, 64 give the means and 64
+are scored. The 11% cuts are hard lines on graded measures (write shielding has valleys to cut the groups in Qwen and
+Gemma, the readout share none). The ablations, rollouts and late tests are Qwen3-8B's, one layer at a time and to the
+mean, with one greedy rollout a prompt. The held tests are Olmicro-2.7B's: one position, 51 copy pairs and 12 homonyms
+with hand-picked sense words, scored by the argmax and by log-odds. The S side is the current token's footprint, not the
+S-lens's reads of earlier tokens. The unit measures are from the weights. The ICA sources (96 in the block, 48 in the
+late group) are fitted on half the documents. The key transfer has one dataset, a post-trained Qwen against a base
+Gemma, success under teacher forcing, donor layers every fourth, and few one-token subjects (36-52), of their own kind
+(countries, companies) and easier to transfer. Compact outputs are
+`data/summary/sectors_{profile,basis,units}_{qwen3-8b,gemma-4-12b}.*`,
+`data/summary/sectors_{profile,basis,held}_olmicro-2.7b-base.*`, `data/summary/sectors_{unions,depth,late}_qwen3-8b.*`
+and `data/summary/key_transfer_{swap,split,landing,sparse,frames}_{qwen3-8b,gemma-4-12b}.*` (raw-frame fits:
 `key_transfer_*_raw_*`).
 
 ## Across model families

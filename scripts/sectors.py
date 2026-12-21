@@ -1,6 +1,6 @@
 """The residual's coordinate sectors (findings §22): where the R-lens and the S-lens read the residual on its own
-coordinates, what each part carries, and what neurons and heads do with it. Qwen3-8B and Gemma 4 12B (``MODEL``), the
-lenses of record; the model in its half dtype, statistics in fp32; CUDA, else MPS.
+coordinates, what each part carries, and what neurons and heads do with it. Qwen3-8B, Gemma 4 12B and Olmicro-2.7B
+(``MODEL``), the lenses of record; the model in its half dtype, statistics in fp32; CUDA, else MPS.
 
 **Documents.** 224 full-length DCLM documents of 128 tokens (``lens_docs``): the first 64 are scored, the next 96 define
 the sectors (split by document into even and odd halves where a result is held out), the last 64 give the means that
@@ -32,6 +32,11 @@ Parts (outputs in ``data/summary/sectors_<part>_<model>.json``):
   firing token and the R-lens read the next one, persistence, and how many coordinates hold 90% of a direction; the
   readout's concentration in coordinates against a random basis and its own eigenbasis; per-neuron kurtosis of writes
   and gate rows against a rotation; how many coordinates rebuild a pole's write read to cosine 0.5.
+- ``held``: Briggs's tests of a held token block on each layer's core and shielded groups, at every ``--every``-th
+  layer, against random sets of their size outside n: each coordinate's storage scale against the next norms' gains;
+  one position (100) with the set at its means, or with only the set and n kept (KL, ΔNLL); a copy prompt whose word
+  gets the set from another word in another sentence (which word the model copies); "The <word> is a" for 12 homonyms
+  with the set from a context of either sense (the log-odds between the senses' words).
 - ``unions`` (Qwen3-8B): every union of c, r, s and d ablated at L4, L8, L14, L22 and L28, and findings §21's sectors in
   the eigenbasis (R-bright, S-bright outside it, doubly dark) the same way: ΔNLL and KL on the scored documents, at one
   position too for coordinate sets, random coordinate sets of each sector's size, greedy rollouts of §21's ten prompts.
@@ -58,7 +63,7 @@ import torch
 import torch.nn.functional as F
 from scipy.stats import gaussian_kde, spearmanr
 
-from neuron_lens import arch, metric
+from neuron_lens import anatomy, arch, metric
 from neuron_lens.catalog import (
     MODEL,
     head_table,
@@ -120,13 +125,12 @@ class Ctx:
     def __init__(self, lenses=("J_out", "K_out")):
         self.nm = arch.names(MODEL)
         self.nL = arch.text_config(MODEL).num_hidden_layers
-        self.gemma = arch.is_gemma4(MODEL)
         self.kid, self.kix, self.voc, self.tok = kept(MODEL), kept_index(MODEL), vocab(MODEL), tokenizer(MODEL)
         head = tensors(MODEL, [self.nm["unembed"], self.nm["norm"], self.nm["embed"]])
         wk = head[self.nm["unembed"]][self.kid].float()
         self.WU = ((wk - wk.mean(0)) * head[self.nm["norm"]].float()).to(DEV)
         self.G = self.WU.T @ self.WU
-        we = head[self.nm["embed"]][self.kid].float()
+        we = arch.embed_rows(MODEL, head[self.nm["embed"]][self.kid])  # as they enter the residual (Olmicro's embedding norm)
         self.E = (we - we.mean(0)).to(DEV)
         self.d = self.G.shape[0]
         del wk, we, head
@@ -228,13 +232,17 @@ def kept_pieces(C, ix):
 def write_energy(C, L):
     """``[d]``: the layer's MLP and attention write energy per coordinate in the residual's σ frame."""
     w = directions(MODEL, L)["write"].float()
-    p = arch.layout(MODEL)[L].prefix
-    names = [p + "self_attn.o_proj.weight"] + ([p + "post_attention_layernorm.weight"] if C.gemma else [])
-    t = tensors(MODEL, names)
-    Wo = t[names[0]].float()
-    if C.gemma:
-        Wo = t[names[1]].float()[:, None] * Wo
-    return w.pow(2).sum(1) / C.sig_out(L).pow(2) + Wo.pow(2).sum(1) / C.sig["mid"][L].pow(2)
+    return w.pow(2).sum(1) / C.sig_out(L).pow(2) + mixer_write(L).pow(2).sum(1) / C.sig["mid"][L].pow(2)
+
+
+def mixer_write(L, post=True):
+    """``[d, n]``: the mixer's output projection (attention's or a DeltaNet's), with ``post`` times the norm on its
+    output where the layer has one (Gemma 4's and Olmicro's post-norms)."""
+    p = anatomy.layer_parts(MODEL, L)
+    name = anatomy.weight_name(MODEL, L, p.out)
+    Wo = tensors(MODEL, [name])[name].float()
+    g = arch.norm_scale(MODEL, arch.layout(MODEL)[L], p.post1)
+    return Wo if g is None or not post else g[:, None] * Wo
 
 
 def chance(C, L, sect):
@@ -348,14 +356,12 @@ def profile() -> None:
             del Q, hz, Az
         # the write, norm and scale factors behind the top 11% by readout share (geometric means, top / rest)
         so = C.sig_out(L)
-        p = arch.layout(MODEL)[L].prefix
         mn = mlp_names(MODEL, L)
-        want = [mn["down"], p + "self_attn.o_proj.weight"] + ([mn["post"], p + "post_attention_layernorm.weight"] if C.gemma else [])
-        w = tensors(MODEL, want)
+        w = tensors(MODEL, [mn[k] for k in ("down", "post") if k in mn])
         gm = lambda x, mk: (x.clamp_min(1e-30).log()[mk].mean() - x.clamp_min(1e-30).log()[~mk].mean()).exp().item()
         e["top_factors"] = {"sigma2": gm(so.pow(2), Rm), "mlp_rows2": gm(w[mn["down"]].float().pow(2).sum(1), Rm),
-                            "attn_rows2": gm(w[p + "self_attn.o_proj.weight"].float().pow(2).sum(1), Rm),
-                            "post_gamma2": gm(w[mn["post"]].float().pow(2), Rm) if C.gemma else None,
+                            "attn_rows2": gm(mixer_write(L, post=False).pow(2).sum(1), Rm),
+                            "post_gamma2": gm(w[mn["post"]].float().pow(2), Rm) if "post" in mn else None,
                             "final_gamma2": gm(C.next_norm(C.nL - 1).pow(2), Rm),
                             "write_rel": gm(torch.exp(-shield[L]), Rm)}
         e["_pR"], e["_tokS"], e["_eta"] = pR, tokS, eta
@@ -519,6 +525,217 @@ def basis(layers) -> None:
         log(f"L{L}: index {out['readout_top10pct']['index']:.2f}; kurtosis coords {out['coordinates']['kurtosis'][0]:.2f} "
             f"rot {out['rotations']['kurtosis'][0]:.2f} ica {out['ica']['kurtosis'][0]:.2f}; S hits ica {out['ica']['S_hits_current'][1]:.2f}")
         save("basis", res)
+
+
+# ------------------------------------------------------------------------------------------------------------ held
+
+# Briggs's tests of a held token block (findings §22): single-token nouns for the copy transplant, and homonyms, each with
+# a context for either sense and a few words that name each sense after "The <word> is a".
+COPY_WORDS = """wolf crane piano doctor bread river chair apple tiger window garden castle bottle candle mirror pencil rabbit
+horse forest island ocean bridge camera button carpet engine finger hammer jacket kitten ladder lemon monkey needle
+orange pillow pocket rocket saddle silver spider stone sugar table ticket tower violin wagon wheat whale wizard""".split()
+COPY_PROMPT, COPY_DONOR = "Word: house. Again: house. Word: tree. Again: tree. Word:{w}. Again:", "Yesterday I saw a picture of the{w}"
+HOMONYMS = {
+    "crane": ("Standing in the shallow marsh, a tall white crane", "Lifting steel beams at the construction site, the yellow crane",
+              ["bird", "wading", "species"], ["machine", "lifting", "construction", "heavy"]),
+    "bat": ("Flying out of the dark cave at dusk, the little bat", "He swung hard at the ball with his wooden bat",
+            ["mammal", "nocturnal", "flying"], ["club", "stick", "piece", "wooden"]),
+    "mouse": ("The cat chased the tiny gray mouse", "She clicked the left button on her wireless computer mouse",
+              ["rodent", "mammal", "animal"], ["device", "pointing", "computer", "input"]),
+    "python": ("Coiled around the branch of the jungle tree, the huge python", "The data analysis program was written in python",
+               ["snake", "reptile", "constrictor"], ["programming", "language", "general", "popular"]),
+    "bass": ("The fisherman reeled in a large bass", "He plugged in his amplifier and tuned his bass",
+             ["fish", "freshwater", "species"], ["instrument", "guitar", "stringed", "musical"]),
+    "seal": ("Lying on the icy beach in the sun, the fat seal", "The king pressed his ring into the hot wax seal",
+             ["mammal", "marine", "animal", "pinniped"], ["stamp", "device", "mark", "symbol"]),
+    "pitcher": ("She poured cold lemonade from the glass pitcher", "The batter stared down the opposing team's pitcher",
+                ["container", "jug", "vessel"], ["player", "baseball", "person"]),
+    "bank": ("We had a picnic on the grassy river bank", "She deposited her paycheck at the bank",
+             ["slope", "river", "raised", "natural"], ["financial", "institution", "business", "place"]),
+    "spring": ("The cherry trees bloom every year in the spring", "The old mattress had a broken metal spring",
+               ["season", "time", "beautiful", "wonderful"], ["coil", "device", "mechanical", "metal"]),
+    "palm": ("Coconuts fell from the top of the tall palm", "She held the small coin in the palm",
+             ["tree", "plant", "tropical"], ["part", "inner", "hand", "flat"]),
+    "mole": ("The gardener found a tunnel dug by a mole", "The dermatologist examined the dark mole",
+             ["mammal", "small", "burrowing", "animal"], ["skin", "growth", "spot", "pigmented"]),
+    "trunk": ("The elephant lifted the log with its trunk", "He packed the suitcases into the car's trunk",
+              ["nose", "long", "elongated", "proboscis"], ["compartment", "storage", "space", "rear"]),
+}
+
+
+class Patcher:
+    """Sets coordinates of one layer's output at one position: to their means (over the mean documents, positions 1+),
+    or to a donor's values, recorded from the donor's last position."""
+
+    def __init__(self, C: Ctx):
+        self.C, self.st, self.rec = C, {}, {}
+        C.lm()
+        for L in range(C.nL):
+            C.layer_mod[L].register_forward_hook(self._hook(L))
+        msum, cnt = torch.zeros(C.nL, C.d, dtype=torch.float64), 0
+        self.st["record_all"] = True
+        with torch.inference_mode():
+            for b in range(0, len(C.meand), 4):
+                C.lm()(input_ids=C.meand[b:b + 4].to(DEV), use_cache=False)
+                msum += torch.stack([self.rec[L][:, 1:].float().sum((0, 1)).cpu().double() for L in range(C.nL)])
+                cnt += self.rec[0][:, 1:].shape[0] * self.rec[0][:, 1:].shape[1]
+        self.st.clear()
+        self.means = (msum / cnt).float().to(DEV)
+
+    def _hook(self, L):
+        def h(mod, args, out):
+            o = out[0] if isinstance(out, tuple) else out
+            if self.st.get("record_all"):
+                self.rec[L] = o.detach()
+                return None
+            if self.st.get("record"):
+                self.rec[L] = o[:, -1].detach().float()
+                return None
+            if self.st.get("L") != L:
+                return None
+            o = o.clone()
+            o[:, self.st["pos"], self.st["I"]] = self.st["val"].to(o.dtype)
+            return (o,) + tuple(out[1:]) if isinstance(out, tuple) else o
+        return h
+
+    @torch.no_grad()
+    def logits(self, ids, last=None, **st):
+        """Final-position (or ``last``) log-probabilities of ``ids`` with ``st`` (L, pos, I, val) applied."""
+        self.st.clear()
+        self.st.update(st)
+        out = F.log_softmax(self.C.lm()(input_ids=ids.to(DEV), use_cache=False).logits[:, -1 if last is None else last].float(), -1)
+        self.st.clear()
+        return out
+
+    @torch.no_grad()
+    def record(self, ids):
+        self.st.clear()
+        self.st["record"] = True
+        self.C.lm()(input_ids=ids.to(DEV), use_cache=False)
+        self.st.clear()
+        return {L: v.clone() for L, v in self.rec.items()}
+
+
+def held(every: int) -> None:
+    """Briggs's tests of a held token block on §22's sets: at every ``every``-th layer, the core (that layer's c) and each
+    shielded group of ``profile``, against random sets of their size outside n. Storage and use: per-coordinate rms of
+    each layer's output against the next norms' reading of it. One position (100): the set put at its means, or only the
+    set (with n) kept. Transplant: a word's set from another context patched into a copy prompt. Homonyms: the set of an
+    ambiguous word from a context of either sense, patched into "The <word> is a"."""
+    C = Ctx(lenses=())
+    prof = load("profile")
+    sect = sectors_of(prof)
+    tok = C.tok
+    res = {"model": MODEL, "groups": {k: len(v["coords"]) for k, v in prof["groups"].items()}}
+    # storage and use
+    H, _, _ = residuals(C, C.pick, list(range(C.nL)))
+    ok = not_sink(H)
+    lay = arch.layout(MODEL)
+    sp = lambda x: float(10 ** (np.quantile(x.log10().numpy(), 0.99) - np.quantile(x.log10().numpy(), 0.01)))
+    gmr = lambda x, mk: float((x.clamp_min(1e-30).log()[mk].mean() - x.clamp_min(1e-30).log()[~mk].mean()).exp())
+    rows = []
+    for L in range(C.nL):
+        rms = H[L].float()[ok].pow(2).mean(0).sqrt()
+        nx = anatomy.layer_parts(MODEL, L + 1) if L + 1 < C.nL else None
+        g1 = arch.norm_scale(MODEL, lay[L + 1], nx.n1).abs() if nx and nx.n1 else arch.final_scale(MODEL).abs()
+        g2 = arch.norm_scale(MODEL, lay[L + 1], nx.n2).abs() if nx and nx.n2 else g1
+        p = anatomy.layer_parts(MODEL, L)
+        post = [arch.norm_scale(MODEL, lay[L], q).abs() for q in (p.post1, p.post2) if q]
+        core = sect[L] == 0
+        nset = sect[L] == 4
+        rows.append({"layer": L, "spread_raw": sp(rms[~nset]), "spread_read1": sp((g1 * rms)[~nset]), "spread_read2": sp((g2 * rms)[~nset]),
+                     "corr_g1_inv_rms": float(np.corrcoef(g1[~nset].log().numpy(), -rms[~nset].log().numpy())[0, 1]),
+                     "core_rms": gmr(rms, core), "core_read1": gmr(g1, core), "core_view1": gmr(g1 * rms, core),
+                     "core_post": [gmr(g, core) for g in post]})
+    res["storage"] = rows
+    del H
+    log("storage: raw spread " + " ".join(f"{r['spread_raw']:.0f}" for r in rows[::4]) + " | read view " + " ".join(f"{r['spread_read1']:.0f}" for r in rows[::4]))
+    P = Patcher(C)
+    rng = torch.Generator().manual_seed(0)
+    def sets_at(L):
+        nset = (sect[L] == 4).nonzero().squeeze(1)
+        free = (sect[L] != 4).nonzero().squeeze(1)
+        out = {"core": (sect[L] == 0).nonzero().squeeze(1)}
+        for k, v in prof["groups"].items():
+            g = torch.tensor(v["coords"])
+            out[f"group {k}"] = g[~torch.isin(g, nset)]
+        for k in list(out):
+            for i in range(2):
+                out[f"random {k} {i}"] = free[torch.randperm(len(free), generator=rng)[:len(out[k])]]
+        return out, nset
+    layers = list(range(0, C.nL, every))
+    # one position
+    ids = C.scored[:, :TPOS + 2]
+    tgt = ids[:, TPOS + 1].to(DEV)
+    clean = torch.cat([P.logits(ids[b:b + 16, :TPOS + 1]) for b in range(0, len(ids), 16)])
+    nll0 = -clean.gather(1, tgt[:, None]).mean().item()
+    one = {}
+    for L in layers:
+        S_, nset = sets_at(L)
+        row = {}
+        for name, I in S_.items():
+            keep = torch.cat([I, nset])
+            comp = torch.tensor(np.setdiff1d(np.arange(C.d), keep.numpy()))
+            for mode, J_ in (("ablate", I), ("keep", comp)):
+                if len(J_) == 0:
+                    continue
+                lp = torch.cat([P.logits(ids[b:b + 16, :TPOS + 1], L=L, pos=TPOS, I=J_.to(DEV), val=P.means[L, J_.to(DEV)])
+                                for b in range(0, len(ids), 16)])
+                row[f"{mode} {name}"] = {"kl": (clean.exp() * (clean - lp)).sum(-1).mean().item(),
+                                         "dnll": -lp.gather(1, tgt[:, None]).mean().item() - nll0, "n": len(I)}
+        one[L] = row
+        log(f"one position L{L}: " + " | ".join(f"{k} {v['kl']:.3f}" for k, v in row.items() if not k.split()[1] == "random" or k.endswith(" 0")))
+    res["one_position"] = {"clean_nll": nll0, "layers": one}
+    save("held", res)
+    # transplant
+    words = [w for w in COPY_WORDS if len(tok(" " + w)["input_ids"]) == len(tok("")["input_ids"]) + 1]
+    perm = np.random.default_rng(1).permutation(len(words))
+    pairs = [(words[i], words[perm[(k + 1) % len(perm)]]) for k, i in enumerate(perm)]
+    R = torch.tensor([tok(COPY_PROMPT.format(w=" " + a))["input_ids"] for a, _ in pairs])
+    Dn = [torch.tensor([tok(COPY_DONOR.format(w=" " + b))["input_ids"]]) for _, b in pairs]
+    pa = len(tok(COPY_PROMPT.split("{w}")[0])["input_ids"])
+    ia = torch.tensor([tok(" " + a)["input_ids"][-1] for a, _ in pairs])
+    ib = torch.tensor([tok(" " + b)["input_ids"][-1] for _, b in pairs])
+    assert (R[:, pa] == ia).all() and all(d[0, -1] == i for d, i in zip(Dn, ib))
+    don = [P.record(d) for d in Dn]
+    top0 = P.logits(R).argmax(-1).cpu()
+    tr = {"n": len(pairs), "clean_copies": (top0 == ia).float().mean().item(), "layers": {}}
+    for L in layers:
+        S_, _ = sets_at(L)
+        S_ = {**S_, **{f"rest of {k}": torch.tensor(np.setdiff1d(np.arange(C.d), v.numpy())) for k, v in S_.items() if not k.startswith("random")},
+              "all": torch.arange(C.d)}
+        val = torch.stack([d[L] for d in don])[:, 0]  # [n, d]
+        row = {}
+        for name, I in S_.items():
+            top = P.logits(R, L=L, pos=pa, I=I.to(DEV), val=val[:, I.to(DEV)]).argmax(-1).cpu()
+            row[name] = {"donor": (top == ib).float().mean().item(), "recipient": (top == ia).float().mean().item()}
+        tr["layers"][L] = row
+        log(f"transplant L{L}: " + " | ".join(f"{k} {v['donor']:.2f}/{v['recipient']:.2f}" for k, v in row.items() if "random" not in k or k.endswith(" 0")))
+    res["transplant"] = tr
+    save("held", res)
+    # homonyms
+    items = {w: v for w, v in HOMONYMS.items() if len(tok(" " + w)["input_ids"]) == len(tok("")["input_ids"]) + 1}
+    first = lambda ws: torch.tensor(sorted({tok(" " + x)["input_ids"][-1] for x in ws}), device=DEV)
+    rid = torch.tensor([tok(f"The {w} is a")["input_ids"] for w in items])
+    pos = len(tok(f"The {next(iter(items))}")["input_ids"]) - 1
+    A_, B_ = [first(v[2]) for v in items.values()], [first(v[3]) for v in items.values()]
+    score = lambda lp: torch.tensor([(lp[i, A_[i]].logsumexp(0) - lp[i, B_[i]].logsumexp(0)).item() for i in range(len(items))])
+    dons = [[P.record(torch.tensor([tok(v[k])["input_ids"]])) for v in items.values()] for k in (0, 1)]
+    hom = {"words": list(items), "clean": score(P.logits(rid)).tolist(), "layers": {}}
+    for L in layers:
+        S_, _ = sets_at(L)
+        S_ = {**{k: v for k, v in S_.items() if not k.endswith(" 1")},
+              **{f"rest of {k}": torch.tensor(np.setdiff1d(np.arange(C.d), v.numpy())) for k, v in S_.items() if not k.startswith("random")},
+              "all": torch.arange(C.d)}
+        row = {}
+        for name, I in S_.items():
+            sc = [score(P.logits(rid, L=L, pos=pos, I=I.to(DEV), val=torch.stack([d[L][0] for d in dons[k]])[:, I.to(DEV)])) for k in (0, 1)]
+            e = sc[0] - sc[1]
+            row[name] = {"mean": e.mean().item(), "positive": int((e > 0).sum()), "each": e.tolist()}
+        hom["layers"][L] = row
+        log(f"homonyms L{L}: " + " | ".join(f"{k} {v['mean']:+.2f}" for k, v in row.items()))
+    res["homonyms"] = hom
+    save("held", res)
 
 
 # ------------------------------------------------------------------------------------------------------------ ablations
@@ -953,7 +1170,8 @@ def units() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("part", choices=("profile", "basis", "unions", "depth", "late", "units"))
+    ap.add_argument("part", choices=("profile", "basis", "held", "unions", "depth", "late", "units"))
+    ap.add_argument("--every", type=int, default=1, help="held: every n-th layer")
     ap.add_argument("--layers", default=None, help="basis: three layers; unions: the ablated layers; late: the layers")
     a = ap.parse_args()
     gemma = arch.is_gemma4(MODEL)
@@ -961,7 +1179,9 @@ def main() -> None:
     if a.part == "profile":
         profile()
     elif a.part == "basis":
-        basis(lay or ([12, 20, 28] if gemma else [8, 14, 22]))
+        basis(lay or ([12, 20, 28] if gemma else [7, 12, 18] if "olmicro" in STEM else [8, 14, 22]))
+    elif a.part == "held":
+        held(a.every)
     elif a.part == "unions":
         unions(lay or [4, 8, 14, 22, 28])
     elif a.part == "depth":

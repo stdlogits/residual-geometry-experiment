@@ -21,13 +21,15 @@ sector likely holds what prompts share. About 3,000 directions are quieter than 
 dark sector carries a half to two thirds of the dark sector's cost
 ([§21](docs/findings.md#21-the-dark-sector-what-the-r-lens-barely-reads)).
 
-**22. Coordinate sectors.** In Qwen3-8B and Gemma 4, as Briggs (2026) found in a larger Gemma, the R-lens reads the
-residual mostly off a block of its raw coordinates: the top 11% carry 0.74-0.97 of the readout through the middle
-layers, against 0.17-0.33 for the best 11% of a random basis, and the layers' writes avoid them. Inside the block the
+**22. Coordinate sectors.** In Qwen3-8B, Gemma 4 and Olmicro-2.7B, as Briggs (2026) found in a larger Gemma, the R-lens
+reads the residual mostly off a block of its raw coordinates: the top 11% carry 0.69-0.97 of the readout through the
+middle layers, against 0.17-0.33 for the best 11% of a random basis, and the layers' writes avoid them. Inside the block the
 features are rotated, so single coordinates are not units. Where the R-lens's block meets the S-lens's lies a
-persistent core of 190-365 coordinates; removing it at L8-L12 adds 3 nats a token and dissolves the text into function
-words. Late, the prediction moves to the remaining coordinates and spreads over them. Per-coordinate scales set the
-layout (the residual's in Qwen, the norms' weights in Gemma): units read and write the sectors near chance, apart from
+persistent core of 128-365 coordinates; removing it at L8-L12 adds 3 nats a token and dissolves the text into function
+words. In Olmicro the core passes Briggs's tests of a held token block: patched in from another sentence, it alone
+decides which word the model copies, through L4-L17. It does so stored loud and shielded by the norms on the
+sublayers' outputs, not stored quiet. Late, the prediction moves to the remaining coordinates and spreads over them. Per-coordinate scales set the
+layout (the residual's in Qwen, the norms' weights in Gemma and Olmicro): units read and write the sectors near chance, apart from
 a few sink, duplicate-token and spelling units. Swapped between the two models as in Plato's Key, a factual prompt's
 subject key transfers in 0.54-0.57 of swaps once the map is fitted in each model's metric frame (in raw coordinates it
 fails into Gemma). It rides on the coordinates outside the lenses' blocks, spread over most of them within a few
@@ -50,8 +52,9 @@ state map does. Exploratory ([§27](docs/findings.md#27-units-across-families-ma
   patching or keeping each does to Qwen3-8B (`trace`, `bands`, `comprehend`, `patch`, `middle`, `far`, `soft`, `span`,
   `sparse`; `--doubly` for the sector both lenses barely read).
 - `scripts/sectors.py` (§22): the coordinate sectors (`profile`, which the other scripts read as
-  `data/summary/sectors_profile_<model>.json`), inside the top coordinates (`basis`), the sectors' unions ablated
-  (`unions`), along depth (`depth`, `late`), and the units that read and write them (`units`).
+  `data/summary/sectors_profile_<model>.json`), inside the top coordinates (`basis`), Briggs's held-block tests on the
+  core (`held`), the sectors' unions ablated (`unions`), along depth (`depth`, `late`), and the units that read and
+  write them (`units`).
 - `scripts/key_transfer.py` (§22): a factual prompt's subject key swapped within each model and between them, cut by
   sector (`facts`, then `swap`, `frames`, `split`, `landing`, `sparse`).
 - `scripts/illuminate.py` (§27): both models' residuals at the positions where their tokenizers agree (`collect`), and
@@ -61,7 +64,8 @@ state map does. Exploratory ([§27](docs/findings.md#27-units-across-families-ma
   `acts`, `corr`, `translate`). It imports `illuminate.py` and reads `key_transfer.py`'s facts and keys.
 - `scripts/figures.py` (§22): the coordinate sectors along depth, drawn from `data/summary/` alone into
   [docs/figures/](docs/figures/README.md): each sector's size, readout, energy, token share and persistence by layer,
-  every coordinate's sector at every layer, the sets' overlap between layers, and Qwen3-8B's removal costs.
+  every coordinate's sector at every layer, the sets' overlap between layers, Qwen3-8B's removal costs, and the
+  held-block tests.
 - `data/summary/`: the compact outputs the findings cite. Bulk outputs go to `data/key_transfer/`, `data/illuminate/`
   and `data/unit_match/`, and are not tracked.
 
@@ -78,13 +82,14 @@ uv pip install -r pyproject.toml
 ```
 
 Scripts run from this repository's root. `NEURON_LENS_MODEL` picks the model for `dark_sector.py` (Qwen3-8B) and
-`sectors.py` (Qwen3-8B or `google/gemma-4-12B`); the cross-model scripts load both. Models run in their half dtype,
+`sectors.py` (Qwen3-8B, `google/gemma-4-12B` or `allenai/Olmicro-2.7B-base`); the cross-model scripts load both. Models run in their half dtype,
 statistics in fp32; `dark_sector.py` needs CUDA, the others use CUDA, else MPS.
 
 ```bash
 python scripts/dark_sector.py trace                                          # §21; and bands, comprehend, patch, ...
 python scripts/sectors.py profile                                            # §22, Qwen3-8B; then basis, units, ...
 NEURON_LENS_MODEL=google/gemma-4-12B python scripts/sectors.py profile       # §22, Gemma 4 12B
+NEURON_LENS_MODEL=allenai/Olmicro-2.7B-base python scripts/sectors.py held   # §22, after its profile
 python scripts/key_transfer.py facts                                         # §22; then swap --recipient qwen|gemma, ...
 python scripts/illuminate.py collect                                         # §27; then analyze
 python scripts/unit_match.py match                                           # §27; then maps, unitmap, acts, corr, ...
