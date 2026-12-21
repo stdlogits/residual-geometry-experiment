@@ -53,8 +53,8 @@ state map does. Exploratory ([§27](docs/findings.md#27-units-across-families-ma
   `sparse`; `--doubly` for the sector both lenses barely read).
 - `scripts/sectors.py` (§22): the coordinate sectors (`profile`, which the other scripts read as
   `data/summary/sectors_profile_<model>.json`), inside the top coordinates (`basis`), Briggs's held-block tests on the
-  core (`held`), the sectors' unions ablated (`unions`), along depth (`depth`, `late`), and the units that read and
-  write them (`units`).
+  core (`held`), single coordinates read by eye (`coords`, with `scripts/coords_page.py` for the page), the sectors'
+  unions ablated (`unions`), along depth (`depth`, `late`), and the units that read and write them (`units`).
 - `scripts/key_transfer.py` (§22): a factual prompt's subject key swapped within each model and between them, cut by
   sector (`facts`, then `swap`, `frames`, `split`, `landing`, `sparse`).
 - `scripts/illuminate.py` (§27): both models' residuals at the positions where their tokenizers agree (`collect`), and
@@ -90,6 +90,7 @@ python scripts/dark_sector.py trace                                          # �
 python scripts/sectors.py profile                                            # §22, Qwen3-8B; then basis, units, ...
 NEURON_LENS_MODEL=google/gemma-4-12B python scripts/sectors.py profile       # §22, Gemma 4 12B
 NEURON_LENS_MODEL=allenai/Olmicro-2.7B-base python scripts/sectors.py held   # §22, after its profile
+NEURON_LENS_MODEL=google/gemma-4-12B python scripts/sectors.py coords      # §22; then scripts/coords_page.py
 python scripts/key_transfer.py facts                                         # §22; then swap --recipient qwen|gemma, ...
 python scripts/illuminate.py collect                                         # §27; then analyze
 python scripts/unit_match.py match                                           # §27; then maps, unitmap, acts, corr, ...

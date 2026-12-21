@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{MODEL}} coordinates</title>
+<meta name="claude:search" content="A reading page for single residual-stream coordinates of {{MODEL}} at six depths. Each card is one coordinate or a control direction: for both poles, the input tokens one lens says put it there, the output tokens the other says it makes the model say, and its strongest firings in context. Filter by layer, sector and group, with per-layer quantiles beside random directions. Like a neuron viewer or feature dashboard, for the residual's own basis.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@500;600&family=Wix+Madefor+Text:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --paper:light-dark(#FFFFFF,#0B0D12);--wash:light-dark(#F4F5F7,#151821);--wash2:light-dark(#EBEDF1,#1D212B);
+  --ink:light-dark(#0E1117,#EEF1F7);--ink2:light-dark(#464F61,#AEB6C6);--ink3:light-dark(#636B7D,#8A93A6);
+  --deep:light-dark(#6A4FE0,#A08BFF);--late:light-dark(#0B87AD,#4FD8F5);
+  --ease:cubic-bezier(.2,0,0,1);--tint:var(--deep);
+  --display:"Wix Madefor Display","Wix Madefor Text",system-ui,sans-serif;--text:"Wix Madefor Text",system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.5 var(--text);overflow-x:clip;font-variant-numeric:tabular-nums}
+main{max-width:1440px;margin:0 auto;padding:32px clamp(16px,3vw,40px) 64px}
+h1{font:600 clamp(32px,5vw,52px)/1.05 var(--display);margin:0 0 12px;letter-spacing:-.01em}
+.lead{font:500 18px/1.45 var(--text);color:var(--ink2);margin:0 0 24px;max-width:70ch}
+button{font:500 14px/1 var(--text);color:var(--ink2);background:none;border:0;border-radius:8px;padding:0 12px;min-height:40px;cursor:pointer;
+  transition:background-color 120ms var(--ease),color 120ms var(--ease),transform 120ms var(--ease)}
+button:hover{background:var(--wash);color:var(--ink)}button:active{transform:scale(.97)}
+button[aria-pressed=true]{background:var(--wash2);color:var(--ink)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;padding:8px 0 12px;background:var(--paper);z-index:2}
+@media(min-width:900px){.bar{position:sticky;top:0}}
+.seg{display:flex;flex-wrap:wrap;gap:2px;background:var(--wash);border-radius:12px;padding:3px}
+.seg i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.count{font:500 12px/1 var(--text);color:var(--ink3)}
+.census{background:var(--wash);border-radius:12px;padding:16px;margin:4px 0 24px}
+.census h2,.sechead{font:600 12px/1.4 var(--text);color:var(--ink3);margin:0 0 10px}
+.ctab{width:100%;border-collapse:collapse;font-size:13px}
+.ctab th{font:500 12px/1.2 var(--text);color:var(--ink3);text-align:left;padding:4px 6px}
+.ctab td{position:relative;padding:5px 6px;white-space:nowrap}
+.ctab td.k{color:var(--ink2);white-space:normal;width:34%}
+.ctab td span{position:absolute;left:0;top:3px;bottom:3px;border-radius:4px}
+.ctab td b{position:relative;font-weight:500}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,600px),1fr));gap:16px}
+.card{background:var(--wash);border-radius:12px;padding:16px;animation:rise 200ms var(--ease) both;animation-delay:calc(var(--i,0)*24ms)}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){.card{animation:fade 200ms both}@keyframes fade{from{opacity:0}}}
+.head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.id{font:600 20px/1.2 var(--display)}
+.id small{font:500 14px/1 var(--text);color:var(--ink2);margin-left:8px}
+.stats{font:500 12px/1.5 var(--text);color:var(--ink3);margin-top:4px}
+.hist{display:flex;align-items:flex-end;gap:1px;width:96px;height:28px;flex:none}
+.hist b{flex:1;border-radius:1px;background:color-mix(in oklch,var(--tint) 60%,transparent)}
+.pole{margin-top:14px}
+.pole h3{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0 0 6px;font:600 16px/1.3 var(--display)}
+.pole h3 span{font:500 12px/1.4 var(--text);color:var(--ink3)}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;align-items:start;margin:4px 0}
+.row .k{font:500 12px/24px var(--text);color:var(--ink3)}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{font:400 14px/22px var(--text);padding:1px 7px;border-radius:6px;white-space:pre;max-width:16em;overflow:hidden;text-overflow:ellipsis}
+.chip.s{background:color-mix(in oklch,var(--deep) 9%,transparent)}.chip.s.hit{background:color-mix(in oklch,var(--deep) 26%,transparent)}
+.chip.r{background:color-mix(in oklch,var(--late) 9%,transparent)}.chip.r.hit{background:color-mix(in oklch,var(--late) 26%,transparent)}
+.fires{list-style:none;margin:8px 0 0;padding:0;font-size:14px;line-height:22px}
+.fires li{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,.45fr) 2.6em;align-items:baseline;border-radius:6px}
+.fires li:nth-child(odd){background:color-mix(in oklch,var(--paper) 45%,transparent)}
+.fires .l{white-space:pre;overflow:hidden;direction:rtl;text-align:right;color:var(--ink2)}
+.fires mark{white-space:pre;color:var(--ink);background:color-mix(in oklch,var(--tint) 22%,transparent);border-radius:4px;padding:0 1px}
+.fires .n{white-space:pre;overflow:hidden;color:var(--ink3)}
+.fires .z{font-size:12px;color:var(--ink3);text-align:right;padding-right:4px}
+.empty{color:var(--ink3);padding:24px 0}
+details{margin-top:40px;background:var(--wash);border-radius:12px;padding:16px;max-width:900px;color:var(--ink2);font-size:15px}
+summary{cursor:pointer;font:600 16px/1.4 var(--display);color:var(--ink)}
+details p{margin:10px 0 0}
+@media(max-width:600px){.row{grid-template-columns:1fr;gap:2px}.row .k{line-height:16px}.fires{font-size:13px}.ctab td.k{width:auto}}
+</style>
+</head>
+<body>
+<main>
+<h1>{{MODEL}}, one coordinate at a time</h1>
+<p class="lead">A random draw from each sector at six depths, the coordinates the lenses read best, and three directions that are not coordinates. Each pole shows what the S-lens says puts it there, what the R-lens says it makes the model say, and its ten strongest firings.</p>
+<div class="bar">
+  <div class="seg" id="layers" role="group" aria-label="Layer"></div>
+  <div class="seg" id="groups" role="group" aria-label="Group"></div>
+  <div class="seg" id="sects" role="group" aria-label="Sector"></div>
+  <span class="count" id="count">Loading…</span>
+</div>
+<section class="census" id="census"></section>
+<div class="cards" id="cards"></div>
+<details>
+<summary>What the numbers are</summary>
+<p>Activations are each coordinate standardised over 224 documents of 128 tokens, sinks left out. A pole's firings are its 32 largest values; ten are shown, with the token fired on marked and the next token after it.</p>
+<p><b>S hit</b>: the share of those 32 whose token is among the 64 kept tokens the pole's S-lens read ranks highest. <b>R hit</b>: the same for the next token, in its R-lens read. <b>One token</b>: the share on the commonest token among the 32. <b>Format</b>: the share on the 48 commonest tokens in these documents (punctuation, spaces, newlines, digits, the commonest words). A chip is darker where the read names a token in the ten firings shown (S) or a next token there (R).</p>
+<p>The census gives the 90th percentile over a layer's coordinates of the better pole's score, by sector, beside 384 random directions in the standardised frame (outside the norm coordinates). "Outside format" counts a pole only if under half its firings (S) or next tokens (R) are format tokens. Sectors as in §22: the core is the top 11% by both R-lens readout share and S-lens token share; R∖S and S∖R by one; the rest by neither; norm coordinates hold more than their share of the residual's energy that the next norm reads at under 1/1000.</p>
+<p>Stats on a coordinate: its share of the R-lens readout, its S-lens token share, its correlation with itself four layers on, its rms, the next norm's gain on it, and its kurtosis. The bars in a card's corner are its histogram from −6 to 6 standard deviations, on a log scale.</p>
+</details>
+</main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const vis = s => String(s).replace(/\n/g, '⏎').replace(/\t/g, '⇥');
+const chipText = s => vis(s).trim() || '␣';
+const pct = v => Math.round(100 * v) + '%';
+const SECT = {c: 'core', r: 'R∖S', s: 'S∖R', d: 'rest', n: 'norm'};
+const GROUPS = {sample: 'Random sample', legible: 'Most legible', control: 'Controls'};
+const NL = 48;
+const tint = L => `color-mix(in oklch, var(--late) ${(100 * L / (NL - 1)).toFixed(1)}%, var(--deep))`;
+const state = {layer: 28, group: 'sample', sects: new Set(Object.keys(SECT))};
+let items = [], census = [], layers = [];
+
+async function getJSON(url, onBytes) {
+  const r = await fetch(url, {cache: 'no-cache'});
+  if (!r.ok) throw new Error(url + ' ' + r.status);
+  const rd = r.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const {done, value} = await rd.read();
+    if (done) break;
+    parts.push(value); n += value.length; onBytes(n);
+  }
+  return JSON.parse(await new Blob(parts).text());
+}
+
+function controls() {
+  $('#layers').innerHTML = layers.map(L => `<button data-l="${L}" aria-pressed="${L === state.layer}"><i style="background:${tint(L)}"></i>L${L}</button>`).join('');
+  $('#groups').innerHTML = Object.entries(GROUPS).map(([g, t]) => `<button data-g="${g}" aria-pressed="${g === state.group}">${t}</button>`).join('');
+  $('#sects').innerHTML = Object.entries(SECT).map(([k, t]) => `<button data-s="${k}" aria-pressed="${state.sects.has(k)}">${esc(t)}</button>`).join('');
+  $('#sects').style.display = state.group === 'control' ? 'none' : '';
+}
+
+function censusTable() {
+  const L = state.layer, rows = census.filter(r => r.layer === L);
+  const by = Object.fromEntries(rows.map(r => [r.sector, r]));
+  const cols = ['c', 'r', 's', 'd', 'random'].filter(k => by[k] && by[k].S_hit);
+  const measures = [
+    ['S hit, all poles', 'S_hit'], ['S hit, outside format', 'S_hit_content'],
+    ['R hit, all poles', 'R_hit'], ['R hit, outside format', 'R_hit_content'], ['One token', 'modal']];
+  const fill = k => k === 'random' ? 'color-mix(in oklch, var(--ink3) 22%, transparent)' : `color-mix(in oklch, ${tint(L)} 26%, transparent)`;
+  const cell = (k, m) => { const v = by[k][m] ? by[k][m][1] : null;
+    return v == null ? '<td></td>' : `<td><span style="width:${Math.max(0, Math.min(1, v)) * 100}%;background:${fill(k)}"></span><b>${v.toFixed(2)}</b></td>`; };
+  $('#census').innerHTML = `<h2>L${L}: 90th percentile over coordinates, the better pole</h2>
+    <table class="ctab"><thead><tr><th></th>${cols.map(k => `<th>${esc(k === 'random' ? 'random' : SECT[k])} <span style="color:var(--ink3)">${by[k].n}</span></th>`).join('')}</tr></thead>
+    <tbody>${measures.map(([t, m]) => `<tr><td class="k">${t}</td>${cols.map(k => cell(k, m)).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
+function hist(h) {
+  const m = Math.log1p(Math.max(...h));
+  return `<div class="hist" aria-hidden="true">${h.map(v => `<b style="height:${(100 * Math.log1p(v) / m).toFixed(0)}%"></b>`).join('')}</div>`;
+}
+
+function pole(name, p) {
+  const fired = new Set(p.fires.map(f => f.tok)), next = new Set(p.fires.map(f => f.next));
+  const chips = (arr, set, cls) => arr.map(s => `<span class="chip ${cls}${set.has(s) ? ' hit' : ''}">${esc(chipText(s))}</span>`).join('');
+  return `<section class="pole">
+    <h3>${name} pole <span title="S hit: firings whose token the S-lens read names · R hit: next tokens the R-lens read names · one token: share on the commonest token · format: share on the 48 commonest tokens">S hit ${pct(p.S_hit)} · R hit ${pct(p.R_hit)} · one token ${pct(p.modal)} · format ${pct(p.format)}</span></h3>
+    <div class="row"><span class="k">read from (S)</span><div class="chips">${chips(p.S, fired, 's')}</div></div>
+    <div class="row"><span class="k">writes toward (R)</span><div class="chips">${chips(p.R, next, 'r')}</div></div>
+    <ol class="fires">${p.fires.map(f => `<li><span class="l"><bdi>${esc(vis(f.left))}</bdi></span><mark>${esc(vis(f.tok))}</mark><span class="n">${esc(vis(f.next))}</span><span class="z">${f.z.toFixed(1)}</span></li>`).join('')}</ol>
+  </section>`;
+}
+
+function card(it, i) {
+  const L = it.layer, coord = it.coord != null;
+  const name = coord ? `L${L} c${it.coord}<small>${esc(SECT[it.sector])}</small>` : `L${L}<small>${esc(it.label)}</small>`;
+  const st = coord ? [`readout ${(100 * it.readout).toFixed(2)}%`, `token share ${it.token_share.toFixed(2)}`,
+    it.persist4 == null || isNaN(it.persist4) ? null : `kept ${it.persist4.toFixed(2)} at +4`,
+    `rms ${it.rms.toPrecision(3)}`, `gain ${it.gain.toPrecision(3)}`, `kurtosis ${it.kurtosis.toFixed(1)}`] : [`kurtosis ${it.kurtosis.toFixed(1)}`, `skew ${it.skew.toFixed(2)}`];
+  return `<article class="card" style="--tint:${tint(L)};--i:${Math.min(i, 8)}">
+    <div class="head"><div><div class="id">${name}</div><div class="stats">${st.filter(Boolean).map(esc).join(' · ')}</div></div>${hist(it.hist)}</div>
+    ${pole('+', it.poles['+'])}${pole('−', it.poles['−'])}
+  </article>`;
+}
+
+function render() {
+  controls(); censusTable();
+  const order = 'crsdn';
+  const shown = items.filter(it => it.layer === state.layer && it.group === state.group && (it.group === 'control' || state.sects.has(it.sector)))
+    .sort((a, b) => (order.indexOf(a.sector) - order.indexOf(b.sector)) || ((a.coord ?? 0) - (b.coord ?? 0)));
+  $('#cards').innerHTML = shown.length ? shown.map(card).join('') : '<p class="empty">No coordinates in this selection.</p>';
+  $('#count').textContent = `${shown.length} shown`;
+}
+
+function route() {
+  const m = /^#l(\d+)$/.exec(location.hash);
+  if (m && layers.includes(+m[1])) state.layer = +m[1];
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.l) { state.layer = +b.dataset.l; history.replaceState(null, '', '#l' + state.layer); }
+  else if (b.dataset.g) state.group = b.dataset.g;
+  else if (b.dataset.s) { const k = b.dataset.s; state.sects.has(k) && state.sects.size > 1 ? state.sects.delete(k) : state.sects.add(k); }
+  else return;
+  render();
+});
+addEventListener('hashchange', () => { route(); render(); });
+addEventListener('claude:export', e => e.detail.setRows('#cards', items.flatMap(it => ['+', '−'].map(s => ({
+  Layer: it.layer, Unit: it.coord != null ? 'c' + it.coord : it.label, Sector: it.coord != null ? SECT[it.sector] : '', Group: GROUPS[it.group], Pole: s,
+  'Read from (S)': it.poles[s].S.map(chipText).join(' '), 'Writes toward (R)': it.poles[s].R.map(chipText).join(' '),
+  'S hit': pct(it.poles[s].S_hit), 'R hit': pct(it.poles[s].R_hit),
+  Firings: it.poles[s].fires.map(f => vis(f.left.slice(-24)) + '[' + vis(f.tok) + ']' + vis(f.next)).join(' ; ')})))));
+
+Promise.all([
+  getJSON('items.json', n => { $('#count').textContent = `Loading ${Math.round(n / 1024)} KB…`; }),
+  getJSON('census.json', () => {})
+]).then(([a, b]) => {
+  items = a; census = b;
+  layers = [...new Set(items.map(it => it.layer))].sort((x, y) => x - y);
+  route(); render();
+}).catch(err => { $('#count').textContent = 'The data did not load. Reload the page to try again.'; console.error(err); });
+}
+</script>
+</body>
+</html>

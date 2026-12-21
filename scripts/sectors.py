@@ -37,6 +37,10 @@ Parts (outputs in ``data/summary/sectors_<part>_<model>.json``):
   one position (100) with the set at its means, or with only the set and n kept (KL, ΔNLL); a copy prompt whose word
   gets the set from another word in another sentence (which word the model copies); "The <word> is a" for 12 homonyms
   with the set from a context of either sense (the log-odds between the senses' words).
+- ``coords``: single coordinates at six layers (``--layers``), read by eye: a census of every coordinate's poles (whether
+  the S-lens read names the top 32 firings' token and the R-lens read the next one, the modal token's share, the share
+  on the 48 commonest tokens) against 384 random directions in the standardised frame, and a sample from each sector,
+  the most legible coordinates and three control directions with their reads and firings, for ``coords_page.py``.
 - ``unions`` (Qwen3-8B): every union of c, r, s and d ablated at L4, L8, L14, L22 and L28, and findings §21's sectors in
   the eigenbasis (R-bright, S-bright outside it, doubly dark) the same way: ΔNLL and KL on the scored documents, at one
   position too for coordinate sets, random coordinate sets of each sector's size, greedy rollouts of §21's ten prompts.
@@ -738,6 +742,201 @@ def held(every: int) -> None:
     save("held", res)
 
 
+# ------------------------------------------------------------------------------------------------------------ coords
+
+SAMPLE = {"c": 6, "r": 4, "s": 4, "d": 8, "n": 2}
+
+
+def coords(layers) -> None:
+    """Single coordinates read by eye, at a few layers. A census of every coordinate (both poles' S-lens and R-lens
+    hits on their top 32 firings, the modal token's share, kurtosis, readout and token shares, persistence, scale and
+    the next norm's gain) to ``data/coords/<model>.npz``; per sector quantiles to the summary; and for reading, a sample
+    drawn at random within each sector (``SAMPLE``), the census's most legible coordinates (picked, not representative)
+    against 384 random directions in the standardised frame scored the same way,
+    and three controls from the R-lens's block (a random direction, the most kurtotic and the median ICA source), each
+    with both poles' reads and firings in context."""
+    from sklearn.decomposition import FastICA
+    C = Ctx()
+    sect = sectors_of(load("profile"))
+    docs = torch.cat([C.scored, C.pick, C.meand])
+    want = sorted(set(layers) | {L + 4 for L in layers if L + 4 < C.nL})
+    H, tok, doc = residuals(C, docs, want)
+    ok = not_sink(H)
+    N, P = len(tok), docs.shape[1] - 1
+    pos = torch.arange(N) % P + 1
+    nxt = torch.where(pos < P, docs[doc, (pos + 1).clamp(max=P)], -1)
+    nok = (pos < P) & (nxt >= 0)
+    kk = int(TOPQ * C.d)
+    rng = np.random.default_rng(0)
+    lay = arch.layout(MODEL)
+    dec = {}
+    # format tokens: the 48 commonest in these documents (punctuation, whitespace, newlines, digits, the top function
+    # words); a pole whose firings sit mostly on them is a format detector, which both lenses name easily
+    fmt_tok = torch.zeros(int(tok.max()) + 1, dtype=torch.bool)
+    fmt_tok[torch.bincount(tok[ok]).topk(48).indices] = True
+    fmt = lambda ids: fmt_tok[ids].float().mean(0)
+
+    def piece(i):
+        if i not in dec:
+            dec[i] = C.tok.decode([i])
+        return dec[i]
+
+    def context(k):
+        d_, p_ = int(doc[k]), int(pos[k])
+        return {"left": [piece(t) for t in docs[d_, max(0, p_ - 14):p_].tolist()], "tok": piece(int(docs[d_, p_])),
+                "next": piece(int(docs[d_, p_ + 1])) if p_ < P else ""}
+
+    def reads(col, n=14):
+        return [piece(i) for i in C.kid[col.topk(n).indices.cpu()].tolist()]
+
+    def hit(read, ids, valid):
+        return float(hits(C, read[:, None], ids[:, None], valid[:, None])[0])
+
+    res = {"model": MODEL, "layers": {}, "sample": SAMPLE}
+    census = {}
+    items = []
+    for L in layers:
+        h = H[L].float()
+        mu, sd = h[ok].mean(0), h[ok].std(0).clamp_min(1e-8)
+        z = (h - mu) / sd
+        J, K = C.J(L), C.K(L)
+        # per coordinate: shares, shape, persistence, scale
+        hc = (h[ok] - mu).to(DEV)
+        Ah = hc @ (J.T @ C.G @ J)
+        readout = ((hc * Ah).sum(0) / (hc * Ah).sum()).cpu()
+        del Ah
+        kc = C.kix[tok[ok]]
+        Fp = torch.zeros_like(hc)
+        Fp[(kc >= 0).to(DEV)] = C.E[kc[kc >= 0].to(DEV)] @ K.T
+        hz, fz = hc - hc.mean(0), Fp - Fp.mean(0)
+        token_share = ((hz * fz).sum(0) / (hz.norm(dim=0) * fz.norm(dim=0)).clamp_min(1e-12)).pow(2).cpu()
+        del hc, Fp, hz, fz
+        zo = z[ok]
+        kurt_ = kurt(zo)
+        skew_ = zo.pow(3).mean(0)
+        if L + 4 in H:
+            h4 = H[L + 4].float()[ok]
+            persist = F.cosine_similarity(zo, (h4 - h4.mean(0)) / h4.std(0).clamp_min(1e-8), dim=0)
+        else:
+            persist = torch.full((C.d,), float("nan"))
+        rms = h[ok].pow(2).mean(0).sqrt()
+        nx = anatomy.layer_parts(MODEL, L + 1) if L + 1 < C.nL else None
+        gain = (arch.norm_scale(MODEL, lay[L + 1], nx.n1) if nx and nx.n1 else arch.final_scale(MODEL)).abs().float()
+        energy = rms.pow(2) / rms.pow(2).sum()
+        # firings and reads of every coordinate, both poles
+        zt = z.masked_fill(~ok[:, None], float("-inf"))
+        top_p = zt.topk(32, dim=0).indices
+        top_m = (-z).masked_fill(~ok[:, None], float("-inf")).topk(32, dim=0).indices
+        S_hit, R_hit, mod, fm, fn = (torch.zeros(2, C.d) for _ in range(5))
+        for a in range(0, C.d, 384):
+            cols = torch.arange(a, min(a + 384, C.d))
+            Rr = C.WU @ J[:, cols.to(DEV)]
+            Sr = C.E @ K.T[:, cols.to(DEV)]
+            for s_, tp in ((0, top_p[:, cols]), (1, top_m[:, cols])):
+                sg = 1 - 2 * s_
+                S_hit[s_, cols] = hits(C, sg * Sr, tok[tp])
+                R_hit[s_, cols] = hits(C, sg * Rr, nxt.clamp(min=0)[tp], nok[tp])
+                mod[s_, cols] = modal(tok[tp])
+                fm[s_, cols] = fmt(tok[tp])
+                fn[s_, cols] = fmt(nxt.clamp(min=0)[tp])
+        census[L] = {"sector": sect[L].numpy(), "readout": readout.numpy(), "token_share": token_share.numpy(),
+                     "kurtosis": kurt_.numpy(), "skew": skew_.numpy(), "persist4": persist.numpy(), "rms": rms.numpy(),
+                     "gain": gain.numpy(), "energy": energy.numpy(), "S_hit": S_hit.numpy(), "R_hit": R_hit.numpy(),
+                     "modal": mod.numpy(), "format": fm.numpy(),
+                     "format_next": fn.numpy()}
+        legible = torch.maximum(S_hit.max(0).values, R_hit.max(0).values)
+        # the null: 384 random directions in the standardised frame, outside n, read and scored the same way
+        free = (sect[L] != 4).nonzero().squeeze(1)
+        Qr = torch.zeros(C.d, 384)
+        Qr[free] = torch.linalg.qr(torch.randn(len(free), 384, generator=torch.Generator().manual_seed(L)))[0]
+        ar = z @ Qr
+        Rr, Sr = C.WU @ (J @ (sd[:, None] * Qr).to(DEV)), C.E @ (K.T @ (Qr / sd[:, None]).to(DEV))
+        null = {"S_hit": torch.zeros(2, 384), "R_hit": torch.zeros(2, 384), "modal": torch.zeros(2, 384), "format": torch.zeros(2, 384),
+                "format_next": torch.zeros(2, 384)}
+        for s_, sg in ((0, 1), (1, -1)):
+            tp = (sg * ar).masked_fill(~ok[:, None], float("-inf")).topk(32, dim=0).indices
+            null["S_hit"][s_] = hits(C, sg * Sr, tok[tp])
+            null["R_hit"][s_] = hits(C, sg * Rr, nxt.clamp(min=0)[tp], nok[tp])
+            null["modal"][s_] = modal(tok[tp])
+            null["format"][s_] = fmt(tok[tp])
+            null["format_next"][s_] = fmt(nxt.clamp(min=0)[tp])
+        del Rr, Sr
+        content = lambda S, f: torch.where(f < 0.5, S, torch.zeros_like(S)).max(0).values  # best S hit among content poles
+        q = lambda x: [round(float(v), 3) for v in np.quantile(x, [0.5, 0.9, 0.99])] if len(x) else None
+        cols_ = lambda S, R_, m, f, fx, k_: (("S_hit", S.max(0).values), ("S_hit_content", content(S, f)), ("R_hit", R_.max(0).values),
+                                             ("R_hit_content", content(R_, fx)), ("modal", m.max(0).values),
+                                             ("format", f.max(0).values), ("kurtosis", k_))
+        res["layers"][str(L)] = {NAMES[k]: {"n": int((sect[L] == k).sum()),
+                                            **{key: q(v.numpy()[sect[L].numpy() == k]) for key, v in cols_(S_hit, R_hit, mod, fm, fn, kurt_)}}
+                                 for k in range(5)}
+        res["layers"][str(L)]["random"] = {"n": 384, **{key: q(v.numpy()) for key, v in cols_(
+            null["S_hit"], null["R_hit"], null["modal"], null["format"], null["format_next"], kurt(ar[ok]))}}
+
+        def item(kind, group, a_, Rcol, Scol, extra):
+            """One direction to read: its activation ``a_`` [N], the R read of its write and the S read of its read row."""
+            ao = a_[ok]
+            a_ = (a_ - ao.mean()) / ao.std().clamp_min(1e-8)
+            ao = a_[ok]
+            hist = torch.histc(ao.clamp(-6, 6), bins=24, min=-6, max=6).tolist()
+            poles = {}
+            for name, sg in (("+", 1), ("−", -1)):
+                at = (sg * a_).masked_fill(~ok, float("-inf"))
+                tp = at.topk(32).indices
+                poles[name] = {"R": reads(sg * Rcol), "S": reads(sg * Scol), "S_hit": hit(sg * Scol, tok[tp], torch.ones(32, dtype=torch.bool)),
+                               "R_hit": hit(sg * Rcol, nxt.clamp(min=0)[tp], nok[tp]), "modal": float(modal(tok[tp][:, None])[0]),
+                               "format": float(fmt(tok[tp])), "format_next": float(fmt(nxt.clamp(min=0)[tp][nok[tp]])),
+                               "fires": [{**context(int(k)), "z": round(float(sg * a_[k]), 2)} for k in tp[:10].tolist()]}
+            items.append({"layer": L, "kind": kind, "group": group, **extra, "kurtosis": round(float(kurt(ao[:, None])[0]), 2),
+                          "skew": round(float(ao.pow(3).mean()), 2), "hist": hist, "poles": poles})
+
+        def coord_item(i, group):
+            st = {k: round(float(census[L][k][i]), 4) for k in ("readout", "token_share", "persist4", "rms", "gain", "energy")}
+            item("coordinate", group, z[:, i], (C.WU @ J[:, i]).cpu(), (C.E @ K[i]).cpu(),
+                 {"coord": int(i), "sector": NAMES[int(sect[L][i])], **st})
+
+        for k, m in SAMPLE.items():
+            pool = (sect[L] == NAMES.index(k)).nonzero().squeeze(1).numpy()
+            for i in rng.choice(pool, min(m, len(pool)), replace=False):
+                coord_item(int(i), "sample")
+        shown = {it["coord"] for it in items if it["layer"] == L}
+        best = [i for i in legible.argsort(descending=True).tolist() if i not in shown and sect[L][i] != 4][:6]
+        for i in best:
+            coord_item(i, "legible")
+        # controls inside the R-lens's block (its top 11% by readout share, outside n)
+        Cs = readout.masked_fill(sect[L] == 4, -9).topk(kk).indices
+        zb = z[:, Cs]
+        qv = torch.randn(kk)
+        qv /= qv.norm()
+        V = torch.zeros(C.d)
+        Cv = torch.zeros(C.d)
+        V[Cs], Cv[Cs] = sd[Cs] * qv, qv / sd[Cs]
+        item("random direction", "control", zb @ qv, (C.WU @ (J @ V.to(DEV))).cpu(), (C.E @ (K.T @ Cv.to(DEV))).cpu(), {})
+        fit = torch.tensor(rng.choice(ok.nonzero().squeeze(1).numpy(), min(12000, int(ok.sum())), replace=False))
+        ica = FastICA(n_components=64, whiten="unit-variance", max_iter=2000, tol=1e-4, random_state=0).fit(zb[fit].numpy().astype(np.float64))
+        Wz, Mz = torch.tensor(ica.components_).float().T, torch.tensor(ica.mixing_).float()
+        src = zb @ Wz
+        sg = torch.sign((src[ok] - src[ok].mean(0)).pow(3).mean(0))
+        sg[sg == 0] = 1
+        src, Wz, Mz = src * sg, Wz * sg, Mz * sg
+        ks = kurt(src[ok])
+        order = ks.argsort(descending=True).tolist()
+        for j, label in ((order[0], "most kurtotic"), (order[len(order) // 2], "median kurtosis")):
+            V = torch.zeros(C.d)
+            Cv = torch.zeros(C.d)
+            V[Cs], Cv[Cs] = sd[Cs] * Mz[:, j], Wz[:, j] / sd[Cs]
+            item("ICA source", "control", src[:, j], (C.WU @ (J @ V.to(DEV))).cpu(), (C.E @ (K.T @ Cv.to(DEV))).cpu(), {"which": label})
+        c_ = res["layers"][str(L)]
+        log(f"coords L{L}: S hits p90 " + " ".join(f"{k} {c_[k]['S_hit'][1]:.2f}" for k in ["c", "r", "s", "d", "random"] if c_[k]["S_hit"])
+            + " | content poles " + " ".join(f"{k} {c_[k]['S_hit_content'][1]:.2f}" for k in ["c", "r", "s", "d", "random"] if c_[k]["S_hit"])
+            + " | R hits p90 " + " ".join(f"{k} {c_[k]['R_hit'][1]:.2f}" for k in ["c", "r", "s", "d", "random"] if c_[k]["R_hit"])
+            + " | content " + " ".join(f"{k} {c_[k]['R_hit_content'][1]:.2f}" for k in ["c", "r", "s", "d", "random"] if c_[k]["R_hit"]))
+    res["items"] = items
+    save("coords", res)
+    out = ROOT / "data" / "coords"
+    out.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out / f"{STEM}.npz", **{f"L{L}_{k}": v for L, d in census.items() for k, v in d.items()})
+
+
 # ------------------------------------------------------------------------------------------------------------ ablations
 
 class Ablator:
@@ -1170,7 +1369,7 @@ def units() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("part", choices=("profile", "basis", "held", "unions", "depth", "late", "units"))
+    ap.add_argument("part", choices=("profile", "basis", "held", "coords", "unions", "depth", "late", "units"))
     ap.add_argument("--every", type=int, default=1, help="held: every n-th layer")
     ap.add_argument("--layers", default=None, help="basis: three layers; unions: the ablated layers; late: the layers")
     a = ap.parse_args()
@@ -1182,6 +1381,8 @@ def main() -> None:
         basis(lay or ([12, 20, 28] if gemma else [7, 12, 18] if "olmicro" in STEM else [8, 14, 22]))
     elif a.part == "held":
         held(a.every)
+    elif a.part == "coords":
+        coords(lay or ([4, 12, 20, 28, 36, 44] if gemma else [2, 7, 12, 18, 24, 28] if "olmicro" in STEM else [4, 8, 14, 22, 28, 34]))
     elif a.part == "unions":
         unions(lay or [4, 8, 14, 22, 28])
     elif a.part == "depth":

@@ -270,6 +270,31 @@ more aligned with coordinates: the kurtosis of a write or gate row over coordina
 rotation (Olmicro 3.03-3.08), and rebuilding a write's R-lens read to cosine 0.5 takes 128-256 coordinates in Qwen,
 16-64 in Gemma and 32-128 in Olmicro (a random basis, 128-2,048).
 
+**Read one at a time, Gemma 4's coordinates are legible mostly as format detectors.** Every coordinate of Gemma 4 12B
+at L4, L12, L20, L28, L36 and L44 (3,840 a layer), both poles, scored on its top 32 firings over the 224 documents,
+against 384 random directions in the standardised frame outside n scored the same way; a sample from each sector, the
+most legible coordinates and three directions from the block (a random one and two ICA sources) were read by eye.
+Over all coordinates the S-lens names a pole's firing token far more often than a random direction's at L4 (90th
+percentile of the better pole 0.66-1.00 by sector, random 0.06) and in the core at L12 and L36 (0.38 and 0.47, random
+0.03 and 0.09); the R-lens names the next token in the late core (0.25 at L36, 0.66 at L44, random 0.06 and 0.02). Most
+of that is format: 35 of the 36 most legible coordinates (six a layer) fire on sentence ends, paragraph breaks, commas
+and the space before a date's digits, their S reads being the commonest tokens (space, comma, full stop, newline) and
+their R reads the commonest words (the, and, of, to). Counting only poles with under half their firings (S) or next
+tokens (R) among the 48 commonest tokens, the S-lens's 90th percentile is 0.38 in L4's core (random 0.00) and 0.19 in
+L12's (0.03), 0.16-0.31 in every sector at L20-L28 against 0.12-0.16, and 0.06-0.19 at L36-L44 against 0.06-0.09; the
+R-lens's is 0.16 in the late core (random 0.00-0.03). By eye, a coordinate's top firings are mostly a scatter, as a
+random direction's are. In the core many share a word or a light sense that neither lens names (" just" for L20's
+c244 and L28's c3777; within and across for c2595; manner adverbs, roughly, briefly, carefully, quickly, for L28's c850;
+a lot of and plenty of for its c3460), and a core coordinate keeps its firings and reads across layers (c2595 at L20 and
+L28, c805 at L12 and L20). Late, a coordinate's R read is often a coherent multilingual group (L36's c515: many,
+nombreux, muchos, viele; c1235: also, también, også, 他們; c1326: currently, 最近, presently), but a random
+direction's there is as coherent (extra, additional, supplementary), so a coherent late read says little about the
+basis. Many poles' S reads at L20-L44 sit at the ends of one axis, the commonest tokens against rare evaluative
+adjectives (dreary, hapless, grueling, unscrupulous), so a coordinate's S read there is largely its place on that axis.
+The ICA sources at median kurtosis read as features at every depth tested (L4 and L20: it, with the R read is, doesn,
+happens at L20; L36: many and some, with the R read people, types, things). `scripts/coords_page.py` writes the reading
+page.
+
 **The two lenses meet in a persistent core; the norm coordinates are a kind apart.**
 - **The core.** c is 290-365 coordinates at Qwen's L4-L20, 190-235 at Gemma's L12-L28 and 128-152 at Olmicro's L4-L16.
   Against either lens's top 11% alone it carries more of the current token (a lens-free token share of 0.23-0.34 against
@@ -492,12 +517,13 @@ are scored. The 11% cuts are hard lines on graded measures (write shielding has 
 Gemma, the readout share none). The ablations, rollouts and late tests are Qwen3-8B's, one layer at a time and to the
 mean, with one greedy rollout a prompt. The held tests are Olmicro-2.7B's: one position, 51 copy pairs and 12 homonyms
 with hand-picked sense words, scored by the argmax and by log-odds. The S side is the current token's footprint, not the
-S-lens's reads of earlier tokens. The unit measures are from the weights. The ICA sources (96 in the block, 48 in the
+S-lens's reads of earlier tokens. The single-coordinate census is Gemma's alone, at six layers, with format tokens cut as the 48 commonest. The unit measures are from the weights. The ICA sources (96 in the block, 48 in the
 late group) are fitted on half the documents. The key transfer has one dataset, a post-trained Qwen against a base
 Gemma, success under teacher forcing, donor layers every fourth, and few one-token subjects (36-52), of their own kind
 (countries, companies) and easier to transfer. Compact outputs are
 `data/summary/sectors_{profile,basis,units}_{qwen3-8b,gemma-4-12b}.*`,
-`data/summary/sectors_{profile,basis,held}_olmicro-2.7b-base.*`, `data/summary/sectors_{unions,depth,late}_qwen3-8b.*`
+`data/summary/sectors_{profile,basis,held}_olmicro-2.7b-base.*`, `data/summary/sectors_coords_gemma-4-12b.*`,
+`data/summary/sectors_{unions,depth,late}_qwen3-8b.*`
 and `data/summary/key_transfer_{swap,split,landing,sparse,frames}_{qwen3-8b,gemma-4-12b}.*` (raw-frame fits:
 `key_transfer_*_raw_*`).
 
