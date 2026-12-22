@@ -110,5 +110,5 @@ profile` runs first. Each script's docstring lists its parts and what they write
 
 ## Credits
 
-By [@_a9lim](https://x.com/_a9lim) and [@treetowntree](https://x.com/treetowntree), with Claude. The code is
+By [@_a9lim](https://x.com/_a9lim) and [@treetowntree](https://x.com/treetowntree). The code is
 [MIT](LICENSE).
