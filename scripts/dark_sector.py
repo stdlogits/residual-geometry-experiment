@@ -116,10 +116,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from neuron_lens import arch, metric
-from neuron_lens.catalog import MODEL, kept, tokenizer
-from neuron_lens.corpus import act_file, lens_docs
-from neuron_lens.weights import tensors
+from neuron_lens.data.catalog import MODEL, kept, tokenizer
+from neuron_lens.data.corpus import act_file, lens_docs
+from neuron_lens.estimator import metric
+from neuron_lens.models import arch
+from neuron_lens.models.weights import tensors
 
 DEV = "cuda"
 ROOT = Path(__file__).resolve().parents[1]
@@ -1468,7 +1469,7 @@ def patch(n_words: int, n_frame: int, batch: int, new: int, which: str = "patch"
         moving the residual along it does (its component set to its mean, to zero or doubled, at positions ≥ 1, against
         the KL the lens predicts); and the soft census (each direction weighted by ``g / (g + ḡ)``) of the residual,
         the MLP outputs and the neuron writes."""
-        from neuron_lens.arch import counts_path
+        from neuron_lens.models.arch import counts_path
         W_U, gamma = model.lm_head.weight, model.model.norm.weight.float()
         kid = kept().to(DEV)
         Wk = W_U[kid].float()

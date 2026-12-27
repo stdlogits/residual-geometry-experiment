@@ -21,11 +21,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from neuron_lens import arch, metric
-from neuron_lens.catalog import kept, kept_index, tokenizer
-from neuron_lens.corpus import DOC_CHARS, act_file
-from neuron_lens.transport import decoder_stack
-from neuron_lens.weights import tensors
+from neuron_lens.data.catalog import kept, kept_index, tokenizer
+from neuron_lens.data.corpus import DOC_CHARS, act_file
+from neuron_lens.estimator import metric
+from neuron_lens.models import arch
+from neuron_lens.models.weights import tensors
+from relp.adapters import decoder_stack
 
 ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "data" / "summary"

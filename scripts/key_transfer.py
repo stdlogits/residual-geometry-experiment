@@ -44,9 +44,10 @@ import numpy as np
 import pandas as pd
 import torch
 
-from neuron_lens import arch, metric
-from neuron_lens.catalog import tokenizer
-from neuron_lens.transport import decoder_stack
+from neuron_lens.data.catalog import tokenizer
+from neuron_lens.estimator import metric
+from neuron_lens.models import arch
+from relp.adapters import decoder_stack
 
 ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "data" / "summary"

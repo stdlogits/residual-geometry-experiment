@@ -67,8 +67,7 @@ import torch
 import torch.nn.functional as F
 from scipy.stats import gaussian_kde, spearmanr
 
-from neuron_lens import anatomy, arch, metric
-from neuron_lens.catalog import (
+from neuron_lens.data.catalog import (
     MODEL,
     head_table,
     kept,
@@ -77,9 +76,11 @@ from neuron_lens.catalog import (
     tokenizer,
     vocab,
 )
-from neuron_lens.corpus import act_file, lens_docs
-from neuron_lens.mlp_neurons import directions, mlp_names
-from neuron_lens.weights import tensors
+from neuron_lens.data.corpus import act_file, lens_docs
+from neuron_lens.estimator import metric
+from neuron_lens.models import anatomy, arch
+from neuron_lens.models.weights import tensors
+from neuron_lens.units.mlp import directions, mlp_names
 
 warnings.filterwarnings("ignore")
 DEV = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"

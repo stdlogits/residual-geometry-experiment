@@ -45,9 +45,12 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).parent))
 import illuminate as IL  # noqa: E402
-from neuron_lens import anatomy, arch, catalog, metric, mlp_neurons  # noqa: E402
-from neuron_lens.corpus import DOC_CHARS, act_file  # noqa: E402
-from neuron_lens.weights import tensors  # noqa: E402
+from neuron_lens.data import catalog  # noqa: E402
+from neuron_lens.data.corpus import DOC_CHARS, act_file  # noqa: E402
+from neuron_lens.estimator import metric  # noqa: E402
+from neuron_lens.models import anatomy, arch  # noqa: E402
+from neuron_lens.models.weights import tensors  # noqa: E402
+from neuron_lens.units import mlp as mlp_neurons  # noqa: E402
 
 torch.set_grad_enabled(False)
 M = IL.MODELS

@@ -35,7 +35,7 @@ from matplotlib.colors import to_hex, to_rgb
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from neuron_lens import arch
+from neuron_lens.models import arch
 
 ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "data" / "summary"
