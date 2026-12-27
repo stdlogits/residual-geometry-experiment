@@ -47,8 +47,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import illuminate as IL  # noqa: E402
 from neuron_lens.data import catalog  # noqa: E402
 from neuron_lens.data.corpus import DOC_CHARS, act_file  # noqa: E402
-from neuron_lens.estimator import metric  # noqa: E402
-from neuron_lens.models import anatomy, arch  # noqa: E402
+from neuron_lens.estimator import lenses, metric  # noqa: E402
+from neuron_lens.models import anatomy, projections, registry  # noqa: E402
 from neuron_lens.models.weights import tensors  # noqa: E402
 from neuron_lens.units import mlp as mlp_neurons  # noqa: E402
 
@@ -297,14 +297,14 @@ def stage_maps(pairs_=((12, 8), (20, 14), (28, 22), (36, 28)), eps=1e-3, ns=3000
     sh = torch.randperm(len(shared), generator=torch.Generator().manual_seed(2))
 
     def unemb(m, idx):
-        nm = arch.names(m)
-        U = (tensors(m, [nm["unembed"]])[nm["unembed"]].float() * arch.final_scale(m))[idx]
+        nm = projections.names(m)
+        U = (tensors(m, [nm["unembed"]])[nm["unembed"]].float() * projections.final_scale(m))[idx]
         return U - U.mean(0)
     UA, UB = unemb(A, ia), unemb(B, ib)
     CU = {"AB": UA.T @ UB, "BB": UB.T @ UB, "ABnull": UA.T @ UB[sh]}
     del UA, UB
-    JA = arch.lens_means(A, *arch.fits(A), parts=("J_out",))["J_out"]
-    JB = arch.lens_means(B, *arch.fits(B), parts=("J_out",))["J_out"]
+    JA = lenses.lens_means(A, *lenses.fits(A), parts=("J_out",))["J_out"]
+    JB = lenses.lens_means(B, *lenses.fits(B), parts=("J_out",))["J_out"]
 
     def cov_fit(PA, PB, ab="AB"):
         G = PB.T @ CU["BB"] @ PB
@@ -510,7 +510,7 @@ def stage_acts():
     assert n_pos == len(torch.load(IL.OUT / "paired.pt", weights_only=False, mmap=True)["doc"])
     res = {"neurons": neur}
     for m, key, side in (("qwen", "q", 0), ("gemma", "g", 1)):
-        lm, stack = arch.load_model(M[m], IL.DEV, eager=False)
+        lm, stack = registry.load_model(M[m], IL.DEV, eager=False)
         nl = len(stack.layers)
         A, rms, cap, hooks = {L: [] for L in neur[m]}, [], {}, []
         for L in range(nl):

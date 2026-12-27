@@ -35,7 +35,7 @@ from matplotlib.colors import to_hex, to_rgb
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from neuron_lens.models import arch
+from neuron_lens.models import plans, registry
 
 ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "data" / "summary"
@@ -180,7 +180,7 @@ def end_labels(ax, items: list[tuple[float, float, str]], gap_px: float = 10) ->
 
 def bands(ax, model: str, nL: int, names: bool) -> None:
     """The depth bands (neuron_lens.arch.depth_bands): a paper rule where each begins, their names above the panel."""
-    for role, (lo, hi) in arch.depth_bands(model).items():
+    for role, (lo, hi) in plans.depth_bands(model).items():
         if lo:
             ax.axvline(lo - 0.5, color=PAPER, lw=2.0, zorder=1)
         if names:
@@ -354,7 +354,7 @@ def fig_map() -> None:
                 ax.annotate(f"mostly {k}" if k != "n" else "ever n", (-0.5, a + m / 2), xytext=(-6, 0),
                             textcoords="offset points", ha="right", va="center", fontsize=7.5, color=INK2,
                             annotation_clip=False)
-        for role, (lo, hi) in arch.depth_bands(model).items():
+        for role, (lo, hi) in plans.depth_bands(model).items():
             if lo:
                 ax.axvline(lo - 0.5, color=PAPER, lw=1.5)
             ax.text((lo + hi) / 2, 1.01, role, transform=ax.get_xaxis_transform(), ha="center", va="bottom",
@@ -515,7 +515,7 @@ def fig_held() -> None:
     for j, (model, stem, name) in enumerate(have):
         H = summary(f"sectors_held_{stem}.json")
         one, tr, hom = H["one_position"]["layers"], H["transplant"]["layers"], H["homonyms"]["layers"]
-        nL = arch.text_config(model).num_hidden_layers
+        nL = registry.text_config(model).num_hidden_layers
         rand = lambda D, L, key: float(np.mean([D[str(L)][f"{key} {i}"]["kl"] for i in (0, 1)]))
         x = sorted(int(k) for k in one)
         ax = fig.add_subplot(gs[0, j])

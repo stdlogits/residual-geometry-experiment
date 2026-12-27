@@ -77,8 +77,8 @@ from neuron_lens.data.catalog import (
     vocab,
 )
 from neuron_lens.data.corpus import act_file, lens_docs
-from neuron_lens.estimator import metric
-from neuron_lens.models import anatomy, arch
+from neuron_lens.estimator import lenses as nl_lenses, metric
+from neuron_lens.models import anatomy, geometry, projections, registry
 from neuron_lens.models.weights import tensors
 from neuron_lens.units.mlp import directions, mlp_names
 
@@ -86,7 +86,7 @@ warnings.filterwarnings("ignore")
 DEV = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 T, FIRST, TPOS, TOPQ = 128, 16, 100, 0.11
 NAMES = "crsdn"
-STEM = arch.stem(MODEL)
+STEM = registry.stem(MODEL)
 ROOT = Path(__file__).resolve().parents[1]
 SUMMARY = ROOT / "data" / "summary"
 UNIONS = ["".join(c) for n in (1, 2, 3) for c in itertools.combinations("crsd", n)]
@@ -128,18 +128,18 @@ class Ctx:
     """The model's readout, embeddings, lenses, scales and documents; the model itself on first use."""
 
     def __init__(self, lenses=("J_out", "K_out")):
-        self.nm = arch.names(MODEL)
-        self.nL = arch.text_config(MODEL).num_hidden_layers
+        self.nm = projections.names(MODEL)
+        self.nL = registry.text_config(MODEL).num_hidden_layers
         self.kid, self.kix, self.voc, self.tok = kept(MODEL), kept_index(MODEL), vocab(MODEL), tokenizer(MODEL)
         head = tensors(MODEL, [self.nm["unembed"], self.nm["norm"], self.nm["embed"]])
         wk = head[self.nm["unembed"]][self.kid].float()
         self.WU = ((wk - wk.mean(0)) * head[self.nm["norm"]].float()).to(DEV)
         self.G = self.WU.T @ self.WU
-        we = arch.embed_rows(MODEL, head[self.nm["embed"]][self.kid])  # as they enter the residual (Olmicro's embedding norm)
+        we = projections.embed_rows(MODEL, head[self.nm["embed"]][self.kid])  # as they enter the residual (Olmicro's embedding norm)
         self.E = (we - we.mean(0)).to(DEV)
         self.d = self.G.shape[0]
         del wk, we, head
-        self.lens = arch.lens_means(MODEL, *arch.fits(MODEL), parts=lenses) if lenses else {}
+        self.lens = nl_lenses.lens_means(MODEL, *nl_lenses.fits(MODEL), parts=lenses) if lenses else {}
         self.sig = metric.scales(MODEL)
         docs = torch.tensor(lens_docs(act_file("dclm", MODEL), self.tok, 224, T, T, full=True))
         self.scored, self.pick, self.meand = docs[:64], docs[64:160], docs[160:224]
@@ -153,9 +153,9 @@ class Ctx:
 
     def lm(self):
         if self._lm is None:
-            self._lm = arch.load_model(MODEL, DEV, eager=False)[0]
+            self._lm = registry.load_model(MODEL, DEV, eager=False)[0]
             mods = dict(self._lm.named_modules())
-            self.layer_mod = [mods[arch.layout(MODEL)[L].prefix.rstrip(".")] for L in range(self.nL)]
+            self.layer_mod = [mods[geometry.layout(MODEL)[L].prefix.rstrip(".")] for L in range(self.nL)]
         return self._lm
 
     def next_norm(self, L):
@@ -246,7 +246,7 @@ def mixer_write(L, post=True):
     p = anatomy.layer_parts(MODEL, L)
     name = anatomy.weight_name(MODEL, L, p.out)
     Wo = tensors(MODEL, [name])[name].float()
-    g = arch.norm_scale(MODEL, arch.layout(MODEL)[L], p.post1)
+    g = projections.norm_scale(MODEL, geometry.layout(MODEL)[L], p.post1)
     return Wo if g is None or not post else g[:, None] * Wo
 
 
@@ -255,7 +255,7 @@ def chance(C, L, sect):
     share of the norm's output energy, ``(γ σ)²``, on the sectors of the layer's input; a write, the share of the σ
     frame, ``(γ_post / σ)²`` (``γ_post`` Gemma's post-norm, else 1), on the sectors of where it writes. For the MLP and
     the heads."""
-    p = arch.layout(MODEL)[L].prefix
+    p = geometry.layout(MODEL)[L].prefix
     nm = mlp_names(MODEL, L)
     post_attn = p + "post_attention_layernorm.weight" if "post" in nm else None
     want = [nm["norm"], p + "input_layernorm.weight"] + ([nm["post"], post_attn] if post_attn else [])
@@ -635,17 +635,17 @@ def held(every: int) -> None:
     # storage and use
     H, _, _ = residuals(C, C.pick, list(range(C.nL)))
     ok = not_sink(H)
-    lay = arch.layout(MODEL)
+    lay = geometry.layout(MODEL)
     sp = lambda x: float(10 ** (np.quantile(x.log10().numpy(), 0.99) - np.quantile(x.log10().numpy(), 0.01)))
     gmr = lambda x, mk: float((x.clamp_min(1e-30).log()[mk].mean() - x.clamp_min(1e-30).log()[~mk].mean()).exp())
     rows = []
     for L in range(C.nL):
         rms = H[L].float()[ok].pow(2).mean(0).sqrt()
         nx = anatomy.layer_parts(MODEL, L + 1) if L + 1 < C.nL else None
-        g1 = arch.norm_scale(MODEL, lay[L + 1], nx.n1).abs() if nx and nx.n1 else arch.final_scale(MODEL).abs()
-        g2 = arch.norm_scale(MODEL, lay[L + 1], nx.n2).abs() if nx and nx.n2 else g1
+        g1 = projections.norm_scale(MODEL, lay[L + 1], nx.n1).abs() if nx and nx.n1 else projections.final_scale(MODEL).abs()
+        g2 = projections.norm_scale(MODEL, lay[L + 1], nx.n2).abs() if nx and nx.n2 else g1
         p = anatomy.layer_parts(MODEL, L)
-        post = [arch.norm_scale(MODEL, lay[L], q).abs() for q in (p.post1, p.post2) if q]
+        post = [projections.norm_scale(MODEL, lay[L], q).abs() for q in (p.post1, p.post2) if q]
         core = sect[L] == 0
         nset = sect[L] == 4
         rows.append({"layer": L, "spread_raw": sp(rms[~nset]), "spread_read1": sp((g1 * rms)[~nset]), "spread_read2": sp((g2 * rms)[~nset]),
@@ -769,7 +769,7 @@ def coords(layers) -> None:
     nok = (pos < P) & (nxt >= 0)
     kk = int(TOPQ * C.d)
     rng = np.random.default_rng(0)
-    lay = arch.layout(MODEL)
+    lay = geometry.layout(MODEL)
     dec = {}
     # format tokens: the 48 commonest in these documents (punctuation, whitespace, newlines, digits, the top function
     # words); a pole whose firings sit mostly on them is a format detector, which both lenses name easily
@@ -822,7 +822,7 @@ def coords(layers) -> None:
             persist = torch.full((C.d,), float("nan"))
         rms = h[ok].pow(2).mean(0).sqrt()
         nx = anatomy.layer_parts(MODEL, L + 1) if L + 1 < C.nL else None
-        gain = (arch.norm_scale(MODEL, lay[L + 1], nx.n1) if nx and nx.n1 else arch.final_scale(MODEL)).abs().float()
+        gain = (projections.norm_scale(MODEL, lay[L + 1], nx.n1) if nx and nx.n1 else projections.final_scale(MODEL)).abs().float()
         energy = rms.pow(2) / rms.pow(2).sum()
         # firings and reads of every coordinate, both poles
         zt = z.masked_fill(~ok[:, None], float("-inf"))
@@ -1063,7 +1063,7 @@ def unions(layers) -> None:
     for L in layers:
         coord = {NAMES[k]: sect[L] == k for k in range(4)}
         s = metric.s2(MODEL, "out", L, "cpu").sqrt().double()
-        p = arch.layout(MODEL)[L].prefix
+        p = geometry.layout(MODEL)[L].prefix
         X = tensors(MODEL, [p + "mlp.down_proj.weight"])[p + "mlp.down_proj.weight"].double().T / s
         X = X / X.norm(dim=1, keepdim=True)
         Jd, Kd = C.lens["J_out"][L].double(), C.lens["K_out"][L].double()
@@ -1318,15 +1318,15 @@ def units() -> None:
     # heads
     rows = []
     for L in range(nL):
-        ly = arch.layout(MODEL)[L]
-        q = arch.qk(MODEL, ly)
-        Wv, Wo = arch.ov(MODEL, ly)
+        ly = geometry.layout(MODEL)[L]
+        q = projections.qk(MODEL, ly)
+        Wv, Wo = projections.ov(MODEL, ly)
         si, sm = C.sig["in"][L], C.sig["mid"][L]
         lr, lw = sect[max(0, L - 1)], sect[L]
         hd = ly.head_dim
         for hh in range(ly.q_heads):
-            vs, os_ = arch.head_slices(ly, hh)
-            kv = arch.kv_of(ly, hh)
+            vs, os_ = geometry.head_slices(ly, hh)
+            kv = geometry.kv_of(ly, hh)
             o = {"layer": L, "head": hh}
             for name, Wr in (("Q", q["Wq"][hh * hd:(hh + 1) * hd]), ("K", q["Wk"][kv * hd:(kv + 1) * hd]), ("V", Wv[vs])):
                 e = (Wr * si).pow(2).sum(0)
@@ -1374,7 +1374,7 @@ def main() -> None:
     ap.add_argument("--every", type=int, default=1, help="held: every n-th layer")
     ap.add_argument("--layers", default=None, help="basis: three layers; unions: the ablated layers; late: the layers")
     a = ap.parse_args()
-    gemma = arch.is_gemma4(MODEL)
+    gemma = registry.is_gemma4(MODEL)
     lay = [int(x) for x in a.layers.split(",")] if a.layers else None
     if a.part == "profile":
         profile()

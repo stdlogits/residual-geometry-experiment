@@ -23,8 +23,8 @@ import torch
 
 from neuron_lens.data.catalog import kept, kept_index, tokenizer
 from neuron_lens.data.corpus import DOC_CHARS, act_file
-from neuron_lens.estimator import metric
-from neuron_lens.models import arch
+from neuron_lens.estimator import lenses, metric
+from neuron_lens.models import projections, registry
 from neuron_lens.models.weights import tensors
 from relp.adapters import decoder_stack
 
@@ -87,7 +87,7 @@ def stage_collect():
         res["next"]["qwen"] += [r["q"][a + 1] for a, _ in r["pos"]]
         res["next"]["gemma"] += [r["g"][b + 1] for _, b in r["pos"]]
     for m, key, side in (("qwen", "q", 0), ("gemma", "g", 1)):
-        lm = arch.load_model(MODELS[m], DEV, eager=False)[0]
+        lm = registry.load_model(MODELS[m], DEV, eager=False)[0]
         stack = decoder_stack(lm)
         H = {L: [] for L in LAYERS[m]}
         cap = {}
@@ -116,14 +116,14 @@ class Reader:
 
     def __init__(self, m):
         mid = MODELS[m]
-        nm = arch.names(mid)
+        nm = projections.names(mid)
         self.kid, self.kix = kept(mid), kept_index(mid)
         head = tensors(mid, [nm["unembed"], nm["norm"]])
         wk = head[nm["unembed"]][self.kid].float()
         self.WU = ((wk - wk.mean(0)) * head[nm["norm"]].float()).to(DEV)
         self.G = (self.WU.T @ self.WU)
-        self.lens = arch.lens_means(mid, *arch.fits(mid), parts=("J_out",))["J_out"]
-        prof = json.loads((SUMMARY / f"sectors_profile_{arch.stem(mid)}.json").read_text())
+        self.lens = lenses.lens_means(mid, *lenses.fits(mid), parts=("J_out",))["J_out"]
+        prof = json.loads((SUMMARY / f"sectors_profile_{registry.stem(mid)}.json").read_text())
         self.sect = [np.array(list(s)) for s in prof["sectors"]]
         self.m = m
 

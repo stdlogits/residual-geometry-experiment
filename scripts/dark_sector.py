@@ -118,8 +118,8 @@ import torch.nn.functional as F
 
 from neuron_lens.data.catalog import MODEL, kept, tokenizer
 from neuron_lens.data.corpus import act_file, lens_docs
-from neuron_lens.estimator import metric
-from neuron_lens.models import arch
+from neuron_lens.estimator import lenses, metric
+from neuron_lens.models import geometry, projections, registry
 from neuron_lens.models.weights import tensors
 
 DEV = "cuda"
@@ -128,7 +128,7 @@ SUMMARY = ROOT / "data" / "summary"
 SHARE = 0.9  # the bright sector's share of the writes' lens energy
 FIRST = 16  # positions scored from here (the lenses' sink cut, transport.SKIP_FIRST)
 T = 128
-STEM = arch.stem(MODEL)
+STEM = registry.stem(MODEL)
 SECTORS = ("dark", "bright", "rand_d", "rand_b", "mlp")
 DOUBLY = ("dark", "dd", "s_only", "jd", "rand_dd", "rand_so")  # ``--doubly``'s sectors
 BANDS = {"L0": range(1), "L1-8": range(1, 9), "L9-20": range(9, 21), "L21-35": range(21, 36), "L1-35": range(1, 36)}
@@ -157,8 +157,8 @@ def sectors(mid: bool = False, s_lens: bool = False, keep: int = 0, full: bool =
     doubly dark sector's basis (``D``), ``s_only``'s (``SO``), ``jd``'s (``JB``), random bases of the first two's
     dimensions (``RD``, ``RSO``) and the joint spectrum's summary (``joint``), the S-lens's bright bases and the random
     bright ones dropped."""
-    nm = arch.names(MODEL)
-    n = arch.text_config(MODEL).num_hidden_layers
+    nm = projections.names(MODEL)
+    n = registry.text_config(MODEL).num_hidden_layers
     head = tensors(MODEL, [nm["unembed"], nm["norm"]])
     gamma = head[nm["norm"]].float().to(DEV)
     wk = head[nm["unembed"]][kept()]
@@ -179,7 +179,7 @@ def sectors(mid: bool = False, s_lens: bool = False, keep: int = 0, full: bool =
             GE += c.T @ c
         del we
         parts += ("K_out",)
-    lm = arch.lens_means(MODEL, *arch.fits(MODEL), parts=parts)
+    lm = lenses.lens_means(MODEL, *lenses.fits(MODEL), parts=parts)
     gen = torch.Generator(device=DEV).manual_seed(0)
     out = {k: [] for k in ("s", "V", "K", "R", "s_mid", "V_mid", "K_mid", "R_mid", "GM", "VS", "KS", "RS", "overlap",
                            "VRt", "VSt", "VMt", "Rt", "VF", "gain", "D", "SO", "JB", "RD", "RSO", "joint")}
@@ -193,7 +193,7 @@ def sectors(mid: bool = False, s_lens: bool = False, keep: int = 0, full: bool =
         return k, V[:, :k].half().contiguous(), R, V, gain
 
     for L in range(n):
-        p = arch.layout(MODEL)[L].prefix
+        p = geometry.layout(MODEL)[L].prefix
         w = tensors(MODEL, [p + "mlp.down_proj.weight", p + "mlp.gate_proj.weight", p + "mlp.up_proj.weight",
                             p + "post_attention_layernorm.weight"])
         J = lm["J_out"][L].to(DEV).float() if L < lm["J_out"].shape[0] else torch.eye(d, device=DEV)
@@ -750,8 +750,8 @@ def span() -> None:
     a factor of 1,000 (in singular value) of its second loudest. Also how the S-lens reads the R-lens's quiet directions
     (under ``10^-6``), and where the directions dark to both sit in raw coordinates."""
     f64 = torch.float64
-    nm = arch.names(MODEL)
-    n = arch.text_config(MODEL).num_hidden_layers
+    nm = projections.names(MODEL)
+    n = registry.text_config(MODEL).num_hidden_layers
     head = tensors(MODEL, [nm["unembed"], nm["norm"], nm["embed"]])
     gamma = head[nm["norm"]].to(DEV, f64)
     kid = kept()
@@ -763,7 +763,7 @@ def span() -> None:
     GE = we.T @ we
     del C, wk, we
     d = G.shape[0]
-    lm = arch.lens_means(MODEL, *arch.fits(MODEL), parts=("J_out", "J_mid", "K_out", "K_mid"))
+    lm = lenses.lens_means(MODEL, *lenses.fits(MODEL), parts=("J_out", "J_mid", "K_out", "K_mid"))
     spec = lambda A: torch.linalg.eigvalsh(A).flip(0).clamp_min(0)
 
     def ranks(g):
@@ -927,7 +927,7 @@ def sparse(n_docs: int, n_chat: int, per_doc: int) -> None:
     del model, layers, hooks
     torch.cuda.empty_cache()
 
-    nm = arch.names(MODEL)
+    nm = projections.names(MODEL)
     kid = kept()
     head = tensors(MODEL, [nm["unembed"], nm["norm"], nm["embed"]])
     gamma = head[nm["norm"]].float().to(DEV)
@@ -936,7 +936,7 @@ def sparse(n_docs: int, n_chat: int, per_doc: int) -> None:
     we = head[nm["embed"]][kid].to(DEV).float()
     E = (we - we.mean(0)).half()
     del wu, we, head
-    lm = arch.lens_means(MODEL, *arch.fits(MODEL), parts=("J_out", "K_out"))
+    lm = lenses.lens_means(MODEL, *lenses.fits(MODEL), parts=("J_out", "K_out"))
     N = len(kid)
     names = [tok.decode([int(i)]) for i in kid]
     gen = torch.Generator(device=DEV).manual_seed(1)
@@ -1469,7 +1469,7 @@ def patch(n_words: int, n_frame: int, batch: int, new: int, which: str = "patch"
         moving the residual along it does (its component set to its mean, to zero or doubled, at positions ≥ 1, against
         the KL the lens predicts); and the soft census (each direction weighted by ``g / (g + ḡ)``) of the residual,
         the MLP outputs and the neuron writes."""
-        from neuron_lens.models.arch import counts_path
+        from neuron_lens.models.registry import counts_path
         W_U, gamma = model.lm_head.weight, model.model.norm.weight.float()
         kid = kept().to(DEV)
         Wk = W_U[kid].float()
@@ -1513,7 +1513,7 @@ def patch(n_words: int, n_frame: int, batch: int, new: int, which: str = "patch"
             gr = g[1:].mean()  # a random direction's gain, the loudest direction left out
             w = g / (g + gr)
             soft = {"dims": w.sum().item()}
-            wd = tensors(MODEL, [arch.layout(MODEL)[L].prefix + "mlp.down_proj.weight"])
+            wd = tensors(MODEL, [geometry.layout(MODEL)[L].prefix + "mlp.down_proj.weight"])
             wd = next(iter(wd.values())).to(DEV).float().T / s_
             for k, x in (("resid", xw[late]), ("mlp", cap_["m"][L].float()[late] / s_), ("write", wd)):
                 pw = (x @ V[:, 1:]).pow(2)  # without the fixed offset

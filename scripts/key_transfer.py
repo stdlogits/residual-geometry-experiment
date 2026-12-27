@@ -46,7 +46,7 @@ import torch
 
 from neuron_lens.data.catalog import tokenizer
 from neuron_lens.estimator import metric
-from neuron_lens.models import arch
+from neuron_lens.models import registry
 from relp.adapters import decoder_stack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,7 +80,7 @@ def log(msg):
 
 def out_path(stage, m, ext="json"):
     tag = "" if FRAME == "metric" or stage in ("frames", "sparse", "landing") else f"{FRAME}_"
-    return SUMMARY / f"key_transfer_{stage}_{tag}{arch.stem(MODELS[m])}.{ext}"
+    return SUMMARY / f"key_transfer_{stage}_{tag}{registry.stem(MODELS[m])}.{ext}"
 
 
 def save(stage, m, res):
@@ -123,7 +123,7 @@ def tokenize(tok, f):
 
 
 def load(m):
-    lm = arch.load_model(MODELS[m], DEV, eager=False)[0]
+    lm = registry.load_model(MODELS[m], DEV, eager=False)[0]
     return lm, decoder_stack(lm)
 
 
@@ -161,7 +161,7 @@ def forward(lm, stack, seqs, pos, ans_start, ans_len, capture=(), swap=None):
         with torch.inference_mode():
             hid = stack(input_ids=ids, attention_mask=att, use_cache=False).last_hidden_state
             rows = [hid[b, ans_start[b] - 1 + k] for b in range(B) for k in range(ans_len[b])]
-            pred = arch.logits(lm, torch.stack(rows)).argmax(-1).cpu().tolist()
+            pred = registry.logits(lm, torch.stack(rows)).argmax(-1).cpu().tolist()
     finally:
         for h in hooks:
             h.remove()
@@ -219,7 +219,7 @@ def rand_orth(dB, dA, g):
 
 
 def sectors(m):
-    prof = json.loads((SUMMARY / f"sectors_profile_{arch.stem(MODELS[m])}.json").read_text())
+    prof = json.loads((SUMMARY / f"sectors_profile_{registry.stem(MODELS[m])}.json").read_text())
     return [np.array(list(s)) for s in prof["sectors"]]
 
 
@@ -229,12 +229,12 @@ def frame(m, L, kind):
     of every later norm's gain: each later layer's input and MLP norms and the final norm)."""
     mid = MODELS[m]
     if kind == "raw":
-        return torch.ones(arch.text_config(mid).hidden_size, dtype=torch.float64)
+        return torch.ones(registry.text_config(mid).hidden_size, dtype=torch.float64)
     if kind == "gain":
         return metric.norm_weight(mid, "in", L + 1).abs().double()
     if kind == "metric":
         return metric.s2(mid, "out", L).double().rsqrt()
-    n = arch.text_config(mid).num_hidden_layers
+    n = registry.text_config(mid).num_hidden_layers
     gs = ([metric.norm_weight(mid, "in", l) for l in range(L + 1, n + 1)]
           + [metric.norm_weight(mid, "mid", l) for l in range(L + 1, n)])
     return torch.stack(gs).double().pow(2).mean(0).sqrt()
@@ -552,7 +552,7 @@ def attribution(lm, stack, tb, L, prs, B):
             with torch.enable_grad():
                 hid = stack(input_ids=ids, attention_mask=att, use_cache=False).last_hidden_state
                 last = torch.tensor([len(tb[j]["prompt"]) - 1 for j, _ in pp], device=DEV)
-                lg = arch.logits(lm, hid[bi, last])
+                lg = registry.logits(lm, hid[bi, last])
                 dt = torch.tensor([tb[i]["answer"][0] for _, i in pp], device=DEV)
                 ot = torch.tensor([tb[j]["answer"][0] for j, _ in pp], device=DEV)
                 (lg[bi, dt] - lg[bi, ot]).sum().backward()
